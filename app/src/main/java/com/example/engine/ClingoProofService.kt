@@ -53,7 +53,7 @@ class ClingoProofService(private val aspSolver: AspSolver) {
             aspSolver.solveIncremental(
                 sessionKey = "sudoku_inferences",
                 baseProgram = ClingoProgramBuilder.INCREMENTAL_INFERENCES_CODE,
-                args = listOf("--project", "--enum-mode=brave", "0", "--quiet=1"),
+                args = listOf("--enum-mode=brave", "--project", "--models=0"),
                 activeExternals = activeFacts,
                 externalPredicate = "clue",
                 externalArity = 3,

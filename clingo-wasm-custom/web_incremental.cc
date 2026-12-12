@@ -167,7 +167,7 @@ public:
 
     bool parseString(std::string const &program) {
         if (!isValid()) {
-            lastError_ = "IncrementalSession is not initialized.";
+            if (lastError_.empty()) lastError_ = "IncrementalSession is not initialized.";
             return false;
         }
         if (!clingo_control_parse_string(control_, program.data(), program.size())) {
@@ -179,7 +179,7 @@ public:
 
     bool groundBase() {
         if (!isValid()) {
-            lastError_ = "IncrementalSession is not initialized.";
+            if (lastError_.empty()) lastError_ = "IncrementalSession is not initialized.";
             return false;
         }
         clingo_part_t base_part{"base", 4, nullptr, 0};
@@ -193,7 +193,7 @@ public:
     std::vector<std::string> indexExternalAtoms(std::string const &predicate, int arity) {
         std::vector<std::string> names;
         if (!isValid()) {
-            lastError_ = "IncrementalSession is not initialized.";
+            if (lastError_.empty()) lastError_ = "IncrementalSession is not initialized.";
             return names;
         }
         clingo_base_t const *base = nullptr;

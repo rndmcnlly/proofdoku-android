@@ -25,7 +25,7 @@ cage(I,J, ((((I-1) / 3) * 3) + ((J-1) / 3)) + 1) :- num(I); num(J).
 1 { fill(I,J, D): num(J) } 1 :- num(I); num(D). % one per col
 1 { fill(I,J, D): cage(I,J,C) } 1 :- num(C); num(D). % one per cage
 
-#external clue(I,J, D) : num(I), num(J), num(D).
+#external clue(I,J, D) : num(I), num(J), num(D). [free]
 fill(I,J, D) :- clue(I,J, D).
 
 #show fill/3.

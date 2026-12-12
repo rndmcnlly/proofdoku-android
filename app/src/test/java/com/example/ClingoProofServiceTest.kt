@@ -146,7 +146,7 @@ class ClingoProofServiceTest {
         val inf = service.computeInferences(board)
 
         assertEquals("sudoku_inferences", capturedKey)
-        assertTrue(capturedBase!!.contains("#external clue(I,J, D)"))
+        assertTrue(capturedBase!!.contains("#external clue(I,J, D) : num(I), num(J), num(D). [free]"))
         assertEquals(listOf("clue(1,1,5)", "clue(2,2,9)"), capturedExternals)
         assertEquals(setOf(4), inf.candidatesAt(1))
         assertTrue(inf.aspProgram.contains("% assume +clue(1,1,5)."))
