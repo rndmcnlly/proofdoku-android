@@ -1,0 +1,36 @@
+<resources>
+    <string name="app_name">Proofdoku</string>
+    <string name="library_tagline">Sudoku as Formal Proof</string>
+    <string name="clingo_powered">On-device Clingo 6.0.0 ASP Engine</string>
+    <string name="action_import_puzzle">Import Puzzle</string>
+    <string name="action_rules_guide">How to Play</string>
+    <string name="action_hint">Hint</string>
+    <string name="action_clear_evidence">Clear</string>
+    <string name="action_commit_proof">Commit Proof</string>
+    <string name="action_back_strategy">Target Cell</string>
+    <string name="action_undo">Undo</string>
+    <string name="action_reset">Reset</string>
+    <string name="action_proof_log">Proof Log</string>
+    <string name="action_inspect_asp">Inspect ASP</string>
+    <string name="phase_strategy_title">Strategy Phase</string>
+    <string name="phase_strategy_hint">Tap any blank cell to select it as your next theorem.</string>
+    <string name="phase_tactics_title">Tactics Phase</string>
+    <string name="phase_tactics_hint">Tap known clues on the grid to cite evidence until only 1 candidate remains.</string>
+    <string name="cd_atelier_banner">Geometric Sudoku logic diagram illustration</string>
+    <string name="cd_back">Navigate back</string>
+    <string name="cd_guide">Open Proofdoku guide</string>
+    <string name="cd_hint">Request Clingo 6 hint</string>
+    <string name="cd_undo">Undo last proved cell</string>
+    <string name="cd_reset">Reset puzzle</string>
+    <string name="cd_inspect_asp">Inspect Clingo 6 ASP program</string>
+    <string name="cd_proof_log">Open proof log</string>
+    <string name="cd_sound_toggle">Toggle procedural audio</string>
+    <string name="action_scan_puzzle">Scan Puzzle</string>
+    <string name="cd_scan_puzzle">Scan Sudoku puzzle with camera</string>
+    <string name="cd_flash_toggle">Toggle camera torch</string>
+    <string name="cd_pick_photo">Pick puzzle photo</string>
+    <string name="scan_title">Scan Sudoku</string>
+    <string name="scan_align_hint">Align the 9×9 grid inside the frame and tap Capture</string>
+    <string name="scan_review_title">Verify Scanned Clues</string>
+    <string name="scan_review_hint">Tap any cell to adjust a misread clue before Clingo 6 validates uniqueness.</string>
+</resources>

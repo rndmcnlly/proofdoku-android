@@ -1,0 +1,6 @@
+{
+  "name": "Proofdoku",
+  "description": "Logic-first Sudoku puzzle game where every placement must be justified by an explicit deductive proof.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

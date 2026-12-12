@@ -1,0 +1,37 @@
+name: Build Custom Clingo 6 Incremental WASM
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-clingo-wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Emscripten SDK
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: "3.1.73"
+
+      - name: Setup Node.js for verification
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install Binaryen (wasm-opt)
+        run: sudo apt-get update && sudo apt-get install -y binaryen cmake ninja-build
+
+      - name: Build & verify custom Clingo 6 incremental WASM
+        run: |
+          chmod +x clingo-wasm-custom/build_wasm.sh
+          ./clingo-wasm-custom/build_wasm.sh
+
+      - name: Upload clingo-wasm-incremental artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: clingo-wasm-incremental
+          path: |
+            app/src/main/assets/clingo/clingo.js
+            app/src/main/assets/clingo/clingo.wasm
