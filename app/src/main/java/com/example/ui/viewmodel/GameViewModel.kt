@@ -10,7 +10,9 @@ import com.example.engine.CellCoord
 import com.example.engine.ClingoEngineStatus
 import com.example.engine.ClingoProofService
 import com.example.engine.InferenceBoard
+import com.example.engine.ProofClassification
 import com.example.engine.ProofPhase
+import com.example.engine.ProofTaxonomyClassifier
 import com.example.engine.ProvedStepRecord
 import com.example.engine.PuzzleDefinition
 import com.example.engine.PuzzleDifficulty
@@ -50,7 +52,6 @@ data class GameUiState(
     val lastAspProgram: String = "",
     val clingoStatus: ClingoEngineStatus = ClingoEngineStatus.INITIALIZING,
     val clingoVersion: String = "Clingo 6.0.0",
-    val isIncrementalSolver: Boolean = false,
     val inspectedStep: ProvedStepRecord? = null,
     val errorMessage: String? = null
 ) {
@@ -63,6 +64,25 @@ data class GameUiState(
         get() = conclusionIndex != null && conclusionCandidates.size == 1
     val isConclusionOptimalPar: Boolean
         get() = isConclusionProved && currentPar != null && evidenceIndices.size <= currentPar
+
+    val theoremSeatSummary: String?
+        get() = conclusionIndex?.let { idx ->
+            val coord = CellCoord.fromIndex(idx)
+            "${coord.seatInCage.label} cell · ${coord.cageSeatOnBoard.label} Cage"
+        }
+
+    val liveClassification: ProofClassification?
+        get() {
+            val target = conclusionIndex ?: return null
+            if (conclusionCandidates.size != 1) return null
+            return ProofTaxonomyClassifier.classify(
+                theoremIndex = target,
+                provedDigit = conclusionCandidates.first(),
+                knownBoard = known,
+                witnessIndices = evidenceIndices,
+                inferenceBoard = inferenceBoard
+            )
+        }
 }
 
 class GameViewModel(
@@ -99,11 +119,6 @@ class GameViewModel(
         viewModelScope.launch {
             clingoService.versionBanner.collect { banner ->
                 _uiState.update { it.copy(clingoVersion = banner) }
-            }
-        }
-        viewModelScope.launch {
-            clingoService.supportsIncremental.collect { supported ->
-                _uiState.update { it.copy(isIncrementalSolver = supported) }
             }
         }
     }
@@ -381,6 +396,13 @@ class GameViewModel(
         if (candidates.size != 1) return
 
         val provedDigit = candidates.first()
+        val classification = ProofTaxonomyClassifier.classify(
+            theoremIndex = target,
+            provedDigit = provedDigit,
+            knownBoard = state.known,
+            witnessIndices = state.evidenceIndices,
+            inferenceBoard = state.inferenceBoard
+        )
         val nextKnown = state.known.toMutableList().apply { this[target] = provedDigit }
         val par = state.currentPar ?: state.evidenceIndices.size
         val step = ProvedStepRecord(
@@ -390,7 +412,10 @@ class GameViewModel(
             evidenceIndices = state.evidenceIndices.sorted(),
             par = par,
             solveTimeMs = state.inferenceBoard.solveTimeMs,
-            aspProgram = state.inferenceBoard.aspProgram
+            aspProgram = state.inferenceBoard.aspProgram,
+            patternName = classification.badgeLabel,
+            locusSummary = classification.locusSummary,
+            seatSummary = classification.seatSummary
         )
         val nextSteps = state.steps + step
         val nextTotalEvidence = state.totalEvidence + state.evidenceIndices.size
@@ -415,7 +440,7 @@ class GameViewModel(
                 statusBanner = if (isVictory) {
                     "Q.E.D. Puzzle completely proved!"
                 } else {
-                    "Proved ${CellCoord.fromIndex(target).label} = $provedDigit (${state.evidenceIndices.size}/$par Par)"
+                    "Proved ${CellCoord.fromIndex(target).label} = $provedDigit · ${classification.badgeLabel} (${state.evidenceIndices.size}/$par Par)"
                 }
             )
         }

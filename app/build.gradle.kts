@@ -24,6 +24,7 @@ android {
 
   androidResources {
     localeFilters += listOf("en")
+    noCompress += listOf("lzma")
   }
 
   // Do not remove or modify these signingConfigs. They are necessary for building, installing,

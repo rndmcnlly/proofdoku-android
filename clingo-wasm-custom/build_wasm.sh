@@ -48,17 +48,8 @@ if [ -z "${OUT_JS}" ] || [ -z "${OUT_WASM}" ]; then
   exit 1
 fi
 
-WASM_OPT_BIN=""
-if [ -n "${EMSDK:-}" ] && [ -x "${EMSDK}/upstream/bin/wasm-opt" ]; then
-  WASM_OPT_BIN="${EMSDK}/upstream/bin/wasm-opt"
-elif command -v wasm-opt >/dev/null 2>&1; then
-  WASM_OPT_BIN="$(command -v wasm-opt)"
-fi
-
-if [ -n "${WASM_OPT_BIN}" ]; then
-  echo "Optimizing clingo.wasm with ${WASM_OPT_BIN} -Oz..."
-  "${WASM_OPT_BIN}" -Oz --all-features --strip-debug --strip-producers "${OUT_WASM}" -o "${OUT_WASM}.opt" && mv "${OUT_WASM}.opt" "${OUT_WASM}" || true
-fi
+# Note: Emscripten's -Oz link pass already runs Binaryen wasm-opt with the exact
+# WebAssembly feature flags supported by WebView/V8. Avoid --all-features post-passes.
 
 echo "Verifying IncrementalSession export in Node.js..."
 if command -v node >/dev/null 2>&1; then
@@ -68,34 +59,33 @@ if command -v node >/dev/null 2>&1; then
     const Module = require(path.resolve(process.argv[1]));
     (async () => {
       const m = await Module({ locateFile: f => path.resolve(process.argv[2], f) });
-      if (typeof m.IncrementalSession !== "function") {
-        throw new Error("IncrementalSession missing from Embind exports");
+      if (typeof m.IncrementalSession !== "function" || typeof m.clingoVersion !== "function") {
+        throw new Error("IncrementalSession/clingoVersion missing from Embind exports");
       }
       const args = new m.StringVec();
-      args.push_back("--enum-mode=brave");
+      args.push_back("--enum-mode=brave,query");
       args.push_back("--project");
       args.push_back("--models=0");
       const sess = new m.IncrementalSession(args);
       args.delete();
-      const prog = "num(1..9). cage(I,J,((((I-1)/3)*3)+((J-1)/3))+1):-num(I);num(J). 1{fill(I,J,D):num(D)}1:-num(I);num(J). 1{fill(I,J,D):num(I)}1:-num(D);num(J). 1{fill(I,J,D):num(J)}1:-num(I);num(D). 1{fill(I,J,D):cage(I,J,C)}1:-num(C);num(D). #external clue(I,J,D):num(I),num(J),num(D). [free] fill(I,J,D):-clue(I,J,D). #show fill/3.";
+      const prog = "num(1..9). cage(I,J,((((I-1)/3)*3)+((J-1)/3))+1):-num(I);num(J). 1{fill(I,J,D):num(D)}1:-num(I);num(J). 1{fill(I,J,D):num(I)}1:-num(D);num(J). 1{fill(I,J,D):num(J)}1:-num(I);num(D). 1{fill(I,J,D):cage(I,J,C)}1:-num(C);num(D). #show fill/3.";
       if (!sess.isValid() || !sess.parseString(prog) || !sess.groundBase()) {
         throw new Error("Grounding failed: " + sess.lastError());
       }
-      const exts = sess.indexExternalAtoms("clue", 3);
-      if (exts.size() !== 729) {
-        throw new Error("Expected 729 external clue/3 atoms, got " + exts.size());
+      const indexed = sess.indexAtoms("fill", 3, false);
+      if (indexed !== 729) {
+        throw new Error("Expected 729 fill/3 atoms, got " + indexed);
       }
-      exts.delete();
       const active = new m.StringVec();
-      active.push_back("clue(1,1,5)");
-      const res = JSON.parse(sess.solveWithAssumptions(active, true));
+      active.push_back("fill(1,1,5)");
+      const res = JSON.parse(sess.solveWithAssumptions(active, true, false));
       active.delete();
       sess.close();
       sess.delete();
       if (res.Result !== "SATISFIABLE" || !res.Call?.[0]?.Witnesses?.[0]?.Value?.length) {
         throw new Error("Unexpected solve result: " + JSON.stringify(res));
       }
-      console.log("Node smoke test passed! Solve time (ms):", (res.Time.Total * 1000).toFixed(2));
+      console.log(m.clingoVersion(), "incremental brave,query smoke test passed! Solve time (ms):", (res.Time.Total * 1000).toFixed(2));
     })();
   ' "${OUT_JS}" "${OUT_DIR}"
 fi

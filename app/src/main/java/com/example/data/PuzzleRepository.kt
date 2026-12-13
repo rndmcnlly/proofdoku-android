@@ -123,6 +123,9 @@ class PuzzleRepository(private val dao: PuzzleDao) {
                 put("par", step.par)
                 put("solveTimeMs", step.solveTimeMs)
                 put("aspProgram", step.aspProgram)
+                put("patternName", step.patternName)
+                put("locusSummary", step.locusSummary)
+                put("seatSummary", step.seatSummary)
             }
             arr.put(obj)
         }
@@ -150,7 +153,10 @@ class PuzzleRepository(private val dao: PuzzleDao) {
                             evidenceIndices = evidence,
                             par = obj.getInt("par"),
                             solveTimeMs = obj.optDouble("solveTimeMs", 0.0),
-                            aspProgram = obj.optString("aspProgram", "")
+                            aspProgram = obj.optString("aspProgram", ""),
+                            patternName = obj.optString("patternName", ""),
+                            locusSummary = obj.optString("locusSummary", ""),
+                            seatSummary = obj.optString("seatSummary", "")
                         )
                     )
                 }

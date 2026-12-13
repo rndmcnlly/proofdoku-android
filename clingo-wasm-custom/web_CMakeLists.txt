@@ -9,7 +9,7 @@ set(source
 
 set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -Oz -flto")
 set(CMAKE_C_FLAGS_RELEASE "${CMAKE_C_FLAGS_RELEASE} -Oz -flto")
-set(CMAKE_EXE_LINKER_FLAGS "-Oz -flto -s ENVIRONMENT=web,webview,worker,node -s ALLOW_MEMORY_GROWTH=1 -s MODULARIZE=1 -s FORCE_FILESYSTEM=1 -s EXPORTED_RUNTIME_METHODS=ccall,cwrap,FS")
+set(CMAKE_EXE_LINKER_FLAGS "-Oz -flto -s ENVIRONMENT=web,webview,worker,node -s ALLOW_MEMORY_GROWTH=1 -s MODULARIZE=1")
 
 add_executable(clingo-web)
 target_sources(clingo-web PRIVATE ${source})

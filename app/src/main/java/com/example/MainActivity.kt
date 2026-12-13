@@ -14,18 +14,31 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.di.AppContainer
-import com.example.ui.screens.CameraScanScreen
+import com.example.engine.ProofPatternClass
+import com.example.ui.screens.EngineMonographScreen
 import com.example.ui.screens.GameScreen
 import com.example.ui.screens.GuideScreen
 import com.example.ui.screens.LibraryScreen
+import com.example.ui.screens.MonographScreen
+import com.example.ui.screens.PuzzleComposerScreen
+import com.example.ui.screens.TacticsLabScreen
+import com.example.ui.screens.TutorialScreen
 import com.example.ui.theme.ProofdokuTheme
+import com.example.ui.viewmodel.EngineMonographViewModel
 import com.example.ui.viewmodel.GameViewModel
 import com.example.ui.viewmodel.LibraryViewModel
-import com.example.ui.viewmodel.ScanViewModel
+import com.example.ui.viewmodel.MonographViewModel
+import com.example.ui.viewmodel.PuzzleComposerViewModel
+import com.example.ui.viewmodel.TacticsLabViewModel
+import com.example.ui.viewmodel.TutorialViewModel
 
 const val ROUTE_LIBRARY = "library"
+const val ROUTE_TUTORIAL = "tutorial"
+const val ROUTE_TACTICS_LAB = "tactics_lab"
+const val ROUTE_MONOGRAPH = "monograph"
+const val ROUTE_ENGINE_MONOGRAPH = "engine_monograph"
 const val ROUTE_GUIDE = "guide"
-const val ROUTE_SCAN = "scan"
+const val ROUTE_COMPOSER = "composer"
 const val ROUTE_GAME = "game/{puzzleId}"
 
 class MainActivity : ComponentActivity() {
@@ -52,17 +65,45 @@ class MainActivity : ComponentActivity() {
                         )
                         val uiState by libraryVm.uiState.collectAsStateWithLifecycle()
                         val soundEnabled by libraryVm.soundEnabled.collectAsStateWithLifecycle()
+                        val tutorialCompleted by appContainer.tutorialPrefs.completed.collectAsStateWithLifecycle()
+                        val labMastered by appContainer.tacticsLabPrefs.mastered.collectAsStateWithLifecycle()
+                        val puzzleDiscovered = remember(uiState.progressById) {
+                            buildSet {
+                                for (saved in uiState.progressById.values) {
+                                    for (step in saved.steps) {
+                                        ProofPatternClass.entries
+                                            .firstOrNull { step.patternName.startsWith(it.displayName) }
+                                            ?.let { add(it) }
+                                    }
+                                }
+                            }
+                        }
+                        val labDiscoveredCount = (puzzleDiscovered + labMastered.keys).size
 
                         LibraryScreen(
                             uiState = uiState,
                             soundEnabled = soundEnabled,
+                            tutorialCompleted = tutorialCompleted,
+                            labDiscoveredCount = labDiscoveredCount,
                             onToggleSound = libraryVm::onToggleSound,
                             onSelectFilter = libraryVm::selectFilter,
                             onOpenPuzzle = { id ->
                                 navController.navigate("game/$id")
                             },
-                            onOpenScanner = {
-                                navController.navigate(ROUTE_SCAN)
+                            onOpenTutorial = {
+                                navController.navigate(ROUTE_TUTORIAL)
+                            },
+                            onOpenTacticsLab = {
+                                navController.navigate(ROUTE_TACTICS_LAB)
+                            },
+                            onOpenMonograph = {
+                                navController.navigate(ROUTE_MONOGRAPH)
+                            },
+                            onOpenEngineMonograph = {
+                                navController.navigate(ROUTE_ENGINE_MONOGRAPH)
+                            },
+                            onOpenComposer = {
+                                navController.navigate(ROUTE_COMPOSER)
                             },
                             onOpenGuide = {
                                 navController.navigate(ROUTE_GUIDE)
@@ -74,39 +115,212 @@ class MainActivity : ComponentActivity() {
                         )
                     }
 
-                    composable(ROUTE_SCAN) {
-                        val scanVm: ScanViewModel = viewModel(
-                            factory = ScanViewModel.factory(
+                    composable(ROUTE_TACTICS_LAB) {
+                        val labVm: TacticsLabViewModel = viewModel(
+                            factory = TacticsLabViewModel.factory(
+                                repository = appContainer.repository,
+                                clingoService = appContainer.clingoService,
+                                soundEngine = appContainer.soundEngine,
+                                labPrefs = appContainer.tacticsLabPrefs
+                            )
+                        )
+                        val uiState by labVm.uiState.collectAsStateWithLifecycle()
+
+                        TacticsLabScreen(
+                            uiState = uiState,
+                            onNavigateBack = { navController.popBackStack() },
+                            onSelectTier = labVm::selectTierFilter,
+                            onOpenDrill = labVm::openDrill,
+                            onCloseDrill = labVm::closeDrill,
+                            onOpenNextDrill = labVm::openNextDrill,
+                            onToggleLocusOverlay = labVm::toggleLocusOverlay,
+                            onRotate90 = labVm::rotateBoard90,
+                            onToggleMirror = labVm::toggleMirrorBoard,
+                            onShiftDigits = labVm::shiftDigitsPlus1,
+                            onResetSymmetry = labVm::resetSymmetry,
+                            onCellTap = labVm::onCellTapped,
+                            onClearWitnesses = labVm::onClearWitnesses,
+                            onAskLocalAi = labVm::onAskLocalAi,
+                            onCiteOptimal = labVm::onCiteCanonicalWitnesses,
+                            onRecordMastery = labVm::onRecordMastery
+                        )
+                    }
+
+                    composable(ROUTE_TUTORIAL) {
+                        val tutorialVm: TutorialViewModel = viewModel(
+                            factory = TutorialViewModel.factory(
+                                repository = appContainer.repository,
+                                clingoService = appContainer.clingoService,
+                                soundEngine = appContainer.soundEngine,
+                                tutorialPrefs = appContainer.tutorialPrefs
+                            )
+                        )
+                        val uiState by tutorialVm.uiState.collectAsStateWithLifecycle()
+
+                        TutorialScreen(
+                            uiState = uiState,
+                            onNavigateBack = { navController.popBackStack() },
+                            onSelectStage = tutorialVm::selectStage,
+                            onNextStage = tutorialVm::nextStage,
+                            onPreviousStage = tutorialVm::previousStage,
+                            onCellTap = tutorialVm::onCellTapped,
+                            onCommitProof = tutorialVm::onCommitCurrentProof,
+                            onTryDirectPeers = tutorialVm::onTryDirectPeersStage2,
+                            onAskLocalAi = tutorialVm::onAskLocalAiStage2,
+                            onCiteStage2Witnesses = tutorialVm::onCiteStage2Witnesses,
+                            onSelectGeneralizationLens = tutorialVm::selectGeneralizationLens,
+                            onVerifyDemoComposition = tutorialVm::onVerifyDemoComposition,
+                            onResetDemoComposition = tutorialVm::onResetDemoComposition,
+                            onPlayComposedDemoPuzzle = tutorialVm::onPlayComposedDemoPuzzle,
+                            onOpenPuzzleComposer = {
+                                tutorialVm.onFinishTutorial()
+                                navController.navigate(ROUTE_COMPOSER) {
+                                    popUpTo(ROUTE_TUTORIAL) { inclusive = true }
+                                }
+                            },
+                            onFinishToLibrary = {
+                                tutorialVm.onFinishTutorial()
+                                navController.popBackStack(ROUTE_LIBRARY, inclusive = false)
+                            },
+                            onOpenImportedPuzzle = { id ->
+                                navController.navigate("game/$id") {
+                                    popUpTo(ROUTE_TUTORIAL) { inclusive = true }
+                                }
+                            },
+                            onConsumeImportedNav = tutorialVm::consumeImportedNavigation
+                        )
+                    }
+
+                    composable(ROUTE_COMPOSER) {
+                        val composerVm: PuzzleComposerViewModel = viewModel(
+                            factory = PuzzleComposerViewModel.factory(
                                 repository = appContainer.repository,
                                 clingoService = appContainer.clingoService,
                                 soundEngine = appContainer.soundEngine
                             )
                         )
-                        val uiState by scanVm.uiState.collectAsStateWithLifecycle()
+                        val uiState by composerVm.uiState.collectAsStateWithLifecycle()
 
-                        CameraScanScreen(
+                        PuzzleComposerScreen(
                             uiState = uiState,
                             onNavigateBack = { navController.popBackStack() },
-                            onJpegCaptured = scanVm::onJpegCaptured,
-                            onImageUriPicked = scanVm::onImageUriPicked,
-                            onSelectReviewCell = scanVm::onSelectReviewCell,
-                            onSetCellDigit = scanVm::onSetCellDigit,
-                            onUpdateTitle = scanVm::onUpdateTitle,
-                            onRetake = scanVm::onRetake,
-                            onValidateAndImport = scanVm::onValidateAndImport,
-                            onClearError = scanVm::onClearError,
+                            onUpdateTitle = composerVm::onUpdateTitle,
+                            onSelectCell = composerVm::onSelectCell,
+                            onToggleAutoAdvance = composerVm::onToggleAutoAdvance,
+                            onEnterDigit = composerVm::onEnterDigit,
+                            onStepCursor = composerVm::onStepCursor,
+                            onClearBoard = composerVm::onClearBoard,
+                            onLoadSample = composerVm::onLoadSample,
+                            onApplyPastedGrid = composerVm::onApplyPastedGrid,
+                            onClearPasteError = composerVm::onClearPasteError,
+                            onCheckUniqueness = composerVm::onCheckUniqueness,
+                            onValidateAndPlay = composerVm::onValidateAndPlay,
                             onOpenPuzzle = { id ->
                                 navController.navigate("game/$id") {
-                                    popUpTo(ROUTE_SCAN) { inclusive = true }
+                                    popUpTo(ROUTE_COMPOSER) { inclusive = true }
                                 }
                             },
-                            onConsumeImportedNav = scanVm::onConsumeImportedNav
+                            onConsumeImportedNav = composerVm::onConsumeImportedNav
+                        )
+                    }
+
+                    composable(ROUTE_MONOGRAPH) {
+                        val monographVm: MonographViewModel = viewModel(
+                            factory = MonographViewModel.factory(
+                                clingoService = appContainer.clingoService
+                            )
+                        )
+                        val uiState by monographVm.uiState.collectAsStateWithLifecycle()
+
+                        MonographScreen(
+                            uiState = uiState,
+                            onNavigateBack = { navController.popBackStack() },
+                            onOpenChapter = monographVm::openChapter,
+                            onCloseChapter = monographVm::closeChapterToToc,
+                            onNextChapter = monographVm::openNextChapter,
+                            onPreviousChapter = monographVm::openPreviousChapter,
+                            onSelectPlate = monographVm::selectPlate,
+                            onTogglePlateWitness = monographVm::togglePlateWitness,
+                            onRestorePlateWitnesses = monographVm::restoreAllPlateWitnesses,
+                            onSelectOrbitTheorem = monographVm::selectOrbitTheorem,
+                            onSelectHorizonPoint = monographVm::selectHorizonPoint,
+                            onSelectBenchmark = monographVm::selectBenchmark,
+                            onOpenTacticsLab = {
+                                navController.navigate(ROUTE_TACTICS_LAB)
+                            },
+                            onPlayPuzzle = { id ->
+                                navController.navigate("game/$id")
+                            }
+                        )
+                    }
+
+                    composable(ROUTE_ENGINE_MONOGRAPH) {
+                        val engineVm: EngineMonographViewModel = viewModel(
+                            factory = EngineMonographViewModel.factory(
+                                clingoService = appContainer.clingoService
+                            )
+                        )
+                        val uiState by engineVm.uiState.collectAsStateWithLifecycle()
+                        val liveEvalOutput = remember(
+                            uiState.selectedExtractedFnIndex,
+                            uiState.workbenchTheoremCell,
+                            uiState.workbenchWitnessCell,
+                            uiState.workbenchChirality
+                        ) {
+                            engineVm.evaluateLiveExtractedKernel(uiState)
+                        }
+
+                        EngineMonographScreen(
+                            uiState = uiState,
+                            liveLeanEvalOutput = liveEvalOutput,
+                            onNavigateBack = { navController.popBackStack() },
+                            onOpenChapter = engineVm::openChapter,
+                            onCloseChapter = engineVm::closeChapterToToc,
+                            onNextChapter = engineVm::openNextChapter,
+                            onPreviousChapter = engineVm::openPreviousChapter,
+                            onSelectPipelineStage = engineVm::selectPipelineStage,
+                            onSelectMrvMode = engineVm::selectMrvMode,
+                            onSelectMrvCell = engineVm::selectMrvCell,
+                            onRetryClingoMrv = engineVm::runLiveBraveMrv,
+                            onSelectSaturationStep = engineVm::selectSaturationStep,
+                            onSelectSessionIndex = engineVm::selectSessionIndex,
+                            onSelectDetectorStage = engineVm::selectDetectorStage,
+                            onSelectExtractedFn = engineVm::selectExtractedFn,
+                            onSelectExtractionTab = engineVm::selectExtractionTab,
+                            onCycleWorkbenchSample = engineVm::cycleWorkbenchSample,
+                            onSelectArchitectureLayer = engineVm::selectArchitectureLayer,
+                            onOpenProofMonograph = {
+                                navController.navigate(ROUTE_MONOGRAPH)
+                            },
+                            onOpenTacticsLab = {
+                                navController.navigate(ROUTE_TACTICS_LAB)
+                            }
                         )
                     }
 
                     composable(ROUTE_GUIDE) {
                         GuideScreen(
-                            onNavigateBack = { navController.popBackStack() }
+                            onNavigateBack = { navController.popBackStack() },
+                            onStartTutorial = {
+                                navController.navigate(ROUTE_TUTORIAL) {
+                                    popUpTo(ROUTE_GUIDE) { inclusive = true }
+                                }
+                            },
+                            onOpenTacticsLab = {
+                                navController.navigate(ROUTE_TACTICS_LAB) {
+                                    popUpTo(ROUTE_GUIDE) { inclusive = true }
+                                }
+                            },
+                            onOpenMonograph = {
+                                navController.navigate(ROUTE_MONOGRAPH) {
+                                    popUpTo(ROUTE_GUIDE) { inclusive = true }
+                                }
+                            },
+                            onOpenEngineMonograph = {
+                                navController.navigate(ROUTE_ENGINE_MONOGRAPH) {
+                                    popUpTo(ROUTE_GUIDE) { inclusive = true }
+                                }
+                            }
                         )
                     }
 

@@ -2,18 +2,15 @@
 <html>
 <head>
   <meta charset="utf-8" />
-  <title>Clingo 6 ASP Bridge</title>
+  <title>Clingo 6 Incremental ASP Bridge</title>
 </head>
 <body>
 <script src="clingo.js"></script>
 <script>
 (function () {
   let clingoInstance = null;
-  let stdoutLines = [];
-  let stderrLines = [];
   let initError = null;
-  let versionInfo = "clingo 6.0.0";
-  let hasIncremental = false;
+  let versionInfo = "clingo version 6.0.0";
   const incrementalSessions = Object.create(null);
 
   function closeSessionEntry(entry) {
@@ -35,35 +32,14 @@
       clingoInstance = await Module({
         locateFile: function (path) {
           return "./" + path;
-        },
-        print: function (text) {
-          stdoutLines.push(String(text));
-        },
-        printErr: function (text) {
-          stderrLines.push(String(text));
         }
       });
 
-      hasIncremental = typeof clingoInstance.IncrementalSession === "function";
-
-      // Query exact version once at startup
-      stdoutLines = [];
-      stderrLines = [];
-      const vec = new clingoInstance.StringVec();
-      try {
-        vec.push_back("--version");
-        clingoInstance.run_default(vec);
-      } finally {
-        vec.delete();
-      }
-      const firstLine = stdoutLines.find(function (l) {
-        return l.toLowerCase().indexOf("clingo version") !== -1;
-      });
-      if (firstLine) {
-        versionInfo = firstLine.trim();
+      if (typeof clingoInstance.clingoVersion === "function") {
+        versionInfo = String(clingoInstance.clingoVersion());
       }
       if (window.ClingoBridge && window.ClingoBridge.onReady) {
-        window.ClingoBridge.onReady(versionInfo, hasIncremental);
+        window.ClingoBridge.onReady(versionInfo);
       }
     } catch (e) {
       initError = String(e);
@@ -73,53 +49,15 @@
     }
   }
 
-  window.runClingo = function (requestId, programText, argsJson) {
-    if (!clingoInstance) {
-      if (window.ClingoBridge && window.ClingoBridge.onResult) {
-        window.ClingoBridge.onResult(
-          requestId,
-          "",
-          initError ? initError : "Clingo 6 WASM is still initializing."
-        );
-      }
-      return;
-    }
-
-    stdoutLines = [];
-    stderrLines = [];
-    const args = JSON.parse(argsJson || "[]");
-    const vec = new clingoInstance.StringVec();
-    try {
-      clingoInstance.FS.writeFile("program.lp", programText);
-      vec.push_back("program.lp");
-      for (let i = 0; i < args.length; i++) {
-        vec.push_back(String(args[i]));
-      }
-      clingoInstance.run_default(vec);
-    } catch (e) {
-      stderrLines.push(String(e));
-    } finally {
-      vec.delete();
-    }
-
-    if (window.ClingoBridge && window.ClingoBridge.onResult) {
-      window.ClingoBridge.onResult(
-        requestId,
-        stdoutLines.join("\n"),
-        stderrLines.join("\n")
-      );
-    }
-  };
-
   window.solveIncremental = function (
     requestId,
     sessionKey,
     baseProgram,
     argsJson,
-    activeFactsJson,
-    externalPredicateName,
-    externalArity,
-    lastWitnessOnly
+    indexSpecsJson,
+    activeAtomsJson,
+    lastWitnessOnly,
+    optimalOnly
   ) {
     if (!clingoInstance) {
       if (window.ClingoBridge && window.ClingoBridge.onResult) {
@@ -131,22 +69,12 @@
       }
       return;
     }
-    if (!hasIncremental) {
-      if (window.ClingoBridge && window.ClingoBridge.onResult) {
-        window.ClingoBridge.onResult(
-          requestId,
-          "",
-          "IncrementalSession is not exported by the active clingo.wasm binary."
-        );
-      }
-      return;
-    }
 
-    const signature = baseProgram + "\n::" + externalPredicateName + "/" + externalArity;
+    const signature = baseProgram + "\n::" + argsJson + "\n::" + indexSpecsJson;
     let entry = incrementalSessions[sessionKey];
 
     try {
-      if (!entry || entry.signature !== signature || entry.argsJson !== argsJson) {
+      if (!entry || entry.signature !== signature) {
         if (entry) {
           closeSessionEntry(entry);
           delete incrementalSessions[sessionKey];
@@ -163,31 +91,41 @@
           argVec.delete();
         }
         if (!session.isValid() || !session.parseString(baseProgram) || !session.groundBase()) {
-          const err = session.lastError() || "Failed to ground incremental Clingo session.";
+          const err = session.lastError() || "Failed to ground incremental Clingo 6 session.";
           closeSessionEntry({ session: session });
           if (window.ClingoBridge && window.ClingoBridge.onResult) {
             window.ClingoBridge.onResult(requestId, "", err);
           }
           return;
         }
-        const exts = session.indexExternalAtoms(externalPredicateName, externalArity);
-        exts.delete();
+        const specs = JSON.parse(indexSpecsJson || "[]");
+        for (let i = 0; i < specs.length; i++) {
+          const spec = specs[i];
+          const count = session.indexAtoms(String(spec.predicate), Number(spec.arity), !!spec.assumeFalse);
+          if (count < 0) {
+            const err = session.lastError() || "Failed to index atoms for incremental session.";
+            closeSessionEntry({ session: session });
+            if (window.ClingoBridge && window.ClingoBridge.onResult) {
+              window.ClingoBridge.onResult(requestId, "", err);
+            }
+            return;
+          }
+        }
         entry = {
           session: session,
-          signature: signature,
-          argsJson: argsJson
+          signature: signature
         };
         incrementalSessions[sessionKey] = entry;
       }
 
-      const activeFacts = JSON.parse(activeFactsJson || "[]");
+      const activeAtoms = JSON.parse(activeAtomsJson || "[]");
       const activeVec = new clingoInstance.StringVec();
       let jsonOut = "";
       try {
-        for (let i = 0; i < activeFacts.length; i++) {
-          activeVec.push_back(String(activeFacts[i]));
+        for (let i = 0; i < activeAtoms.length; i++) {
+          activeVec.push_back(String(activeAtoms[i]));
         }
-        jsonOut = entry.session.solveWithAssumptions(activeVec, !!lastWitnessOnly);
+        jsonOut = entry.session.solveWithAssumptions(activeVec, !!lastWitnessOnly, !!optimalOnly);
       } finally {
         activeVec.delete();
       }

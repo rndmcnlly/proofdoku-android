@@ -4,15 +4,22 @@ class ClingoProofService(private val aspSolver: AspSolver) {
 
     val engineStatus = aspSolver.status
     val versionBanner = aspSolver.versionBanner
-    val supportsIncremental = aspSolver.supportsIncremental
 
     private val fillRegex = Regex("""fill\((\d),(\d),(\d)\)""")
     private val conclusionRegex = Regex("""conclusion\((\d),(\d)\)""")
     private val premiseRegex = Regex("""premise\((\d),(\d)\)""")
 
     suspend fun solveAndValidatePuzzle(board: List<Int>): PuzzleValidationResult {
-        val program = ClingoProgramBuilder.buildSolvePuzzleProgram(board)
-        val res = aspSolver.solve(program, listOf("2", "--outf=2", "--stats=2"))
+        val activeFills = ClingoProgramBuilder.boardToFillAtoms(board)
+        val res = aspSolver.solveIncremental(
+            sessionKey = SESSION_VALIDATE,
+            baseProgram = ClingoProgramBuilder.SUDOKU_BASE_CODE,
+            args = listOf("--models=2"),
+            indexSpecs = listOf(AtomIndexSpec("fill", 3, assumeFalseWhenAbsent = false)),
+            activeAtoms = activeFills,
+            lastWitnessOnly = false,
+            optimalOnly = false
+        )
         if (res.resultStatus == "ERROR") {
             return PuzzleValidationResult.Invalid(res.errorMessage ?: "Clingo 6 failed to evaluate puzzle.")
         }
@@ -35,36 +42,25 @@ class ClingoProofService(private val aspSolver: AspSolver) {
     }
 
     suspend fun computeInferences(evidenceBoard: List<Int>): InferenceBoard {
-        val hasAnyEvidence = evidenceBoard.any { it in 1..9 }
-        val useIncremental = aspSolver.supportsIncremental.value
-        val displayProgram = if (useIncremental) {
-            ClingoProgramBuilder.buildIncrementalInspectionProgram(evidenceBoard)
-        } else {
-            ClingoProgramBuilder.buildComputeInferencesProgram(evidenceBoard)
-        }
-        if (!hasAnyEvidence) {
-            return InferenceBoard.FULL_AMBIGUITY.copy(
-                aspProgram = displayProgram
-            )
+        val activeFills = ClingoProgramBuilder.boardToFillAtoms(evidenceBoard)
+        val displayProgram = ClingoProgramBuilder.formatIncrementalInspection(
+            baseProgram = ClingoProgramBuilder.SUDOKU_BASE_CODE,
+            modeSummary = "--enum-mode=brave,query --project --models=0",
+            activeAtoms = activeFills
+        )
+        if (activeFills.isEmpty()) {
+            return InferenceBoard.FULL_AMBIGUITY.copy(aspProgram = displayProgram)
         }
 
-        val res = if (useIncremental) {
-            val activeFacts = ClingoProgramBuilder.convertBoardToAtomNames(evidenceBoard, "clue")
-            aspSolver.solveIncremental(
-                sessionKey = "sudoku_inferences",
-                baseProgram = ClingoProgramBuilder.INCREMENTAL_INFERENCES_CODE,
-                args = listOf("--enum-mode=brave", "--project", "--models=0"),
-                activeExternals = activeFacts,
-                externalPredicate = "clue",
-                externalArity = 3,
-                lastWitnessOnly = true
-            )
-        } else {
-            aspSolver.solve(
-                displayProgram,
-                listOf("--outf=2", "--project", "--enum-mode=brave", "0", "--quiet=1")
-            )
-        }
+        val res = aspSolver.solveIncremental(
+            sessionKey = SESSION_INFERENCES,
+            baseProgram = ClingoProgramBuilder.SUDOKU_BASE_CODE,
+            args = listOf("--enum-mode=brave,query", "--project", "--models=0"),
+            indexSpecs = listOf(AtomIndexSpec("fill", 3, assumeFalseWhenAbsent = false)),
+            activeAtoms = activeFills,
+            lastWitnessOnly = true,
+            optimalOnly = false
+        )
         if (res.resultStatus == "ERROR" || res.witnesses.isEmpty()) {
             return InferenceBoard.FULL_AMBIGUITY.copy(aspProgram = displayProgram, solveTimeMs = res.totalTimeMs)
         }
@@ -88,10 +84,21 @@ class ClingoProofService(private val aspSolver: AspSolver) {
         knownBoard: List<Int>,
         solvedBoard: List<Int>
     ): StrategyHintResult {
-        val program = ClingoProgramBuilder.buildStrategyHintsProgram(knownBoard, solvedBoard)
-        val res = aspSolver.solve(
-            program,
-            listOf("--outf=2", "--quiet=1", "--trans-ext=all", "--opt-mode=optN")
+        val baseProgram = ClingoProgramBuilder.buildStrategyHintsBaseProgram(solvedBoard)
+        val activeClued = ClingoProgramBuilder.boardToCellAtoms(knownBoard, "clued")
+        val displayProgram = ClingoProgramBuilder.formatIncrementalInspection(
+            baseProgram = baseProgram,
+            modeSummary = "--trans-ext=all --opt-mode=optN --enum-mode=brave --models=0",
+            activeAtoms = activeClued
+        )
+        val res = aspSolver.solveIncremental(
+            sessionKey = SESSION_STRATEGY,
+            baseProgram = baseProgram,
+            args = listOf("--trans-ext=all", "--opt-mode=optN", "--enum-mode=brave", "--models=0"),
+            indexSpecs = listOf(AtomIndexSpec("clued", 2, assumeFalseWhenAbsent = true)),
+            activeAtoms = activeClued,
+            lastWitnessOnly = true,
+            optimalOnly = true
         )
         val optimal = mutableSetOf<Int>()
         for (witness in res.witnesses) {
@@ -106,7 +113,7 @@ class ClingoProofService(private val aspSolver: AspSolver) {
             optimalConclusions = optimal,
             minPar = res.optimalCost ?: 0,
             solveTimeMs = res.totalTimeMs,
-            aspProgram = program
+            aspProgram = displayProgram
         )
     }
 
@@ -116,15 +123,29 @@ class ClingoProofService(private val aspSolver: AspSolver) {
         evidenceBoard: List<Int>,
         conclusionIndex: Int
     ): TacticsHintResult {
-        val program = ClingoProgramBuilder.buildTacticsHintsProgram(
-            knownBoard = knownBoard,
-            solvedBoard = solvedBoard,
-            evidenceBoard = evidenceBoard,
-            conclusionIndex = conclusionIndex
+        val baseProgram = ClingoProgramBuilder.buildTacticsHintsBaseProgram(solvedBoard)
+        val activeAtoms = buildList {
+            addAll(ClingoProgramBuilder.boardToCellAtoms(knownBoard, "clued"))
+            add(ClingoProgramBuilder.cellAtom(conclusionIndex, "conclusion"))
+            addAll(ClingoProgramBuilder.boardToCellAtoms(evidenceBoard, "forced_premise"))
+        }
+        val displayProgram = ClingoProgramBuilder.formatIncrementalInspection(
+            baseProgram = baseProgram,
+            modeSummary = "--enum-mode=brave --opt-mode=optN --models=0",
+            activeAtoms = activeAtoms
         )
-        val res = aspSolver.solve(
-            program,
-            listOf("--enum-mode=brave", "--opt-mode=optN", "--outf=2", "--quiet=1")
+        val res = aspSolver.solveIncremental(
+            sessionKey = SESSION_TACTICS,
+            baseProgram = baseProgram,
+            args = listOf("--enum-mode=brave", "--opt-mode=optN", "--models=0"),
+            indexSpecs = listOf(
+                AtomIndexSpec("clued", 2, assumeFalseWhenAbsent = true),
+                AtomIndexSpec("conclusion", 2, assumeFalseWhenAbsent = true),
+                AtomIndexSpec("forced_premise", 2, assumeFalseWhenAbsent = true)
+            ),
+            activeAtoms = activeAtoms,
+            lastWitnessOnly = true,
+            optimalOnly = true
         )
         val premises = mutableSetOf<Int>()
         if (res.witnesses.isNotEmpty()) {
@@ -141,7 +162,14 @@ class ClingoProofService(private val aspSolver: AspSolver) {
             par = res.optimalCost ?: premises.size,
             optimalPremises = premises,
             solveTimeMs = res.totalTimeMs,
-            aspProgram = program
+            aspProgram = displayProgram
         )
+    }
+
+    companion object {
+        const val SESSION_VALIDATE = "sudoku_validate"
+        const val SESSION_INFERENCES = "sudoku_inferences"
+        const val SESSION_STRATEGY = "strategy_hints"
+        const val SESSION_TACTICS = "tactics_hints"
     }
 }

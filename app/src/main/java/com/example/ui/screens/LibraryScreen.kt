@@ -1,7 +1,7 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -59,7 +59,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -71,6 +70,7 @@ import com.example.data.SavedPuzzleState
 import com.example.engine.ClingoEngineStatus
 import com.example.engine.PuzzleDefinition
 import com.example.engine.PuzzleDifficulty
+import com.example.ui.components.AtelierHeroBlueprintCanvas
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalProofPalette
 import com.example.ui.viewmodel.LibraryUiState
@@ -80,10 +80,16 @@ import com.example.ui.viewmodel.LibraryUiState
 fun LibraryScreen(
     uiState: LibraryUiState,
     soundEnabled: Boolean,
+    tutorialCompleted: Boolean = false,
+    labDiscoveredCount: Int = 0,
     onToggleSound: () -> Unit,
     onSelectFilter: (PuzzleDifficulty?) -> Unit,
     onOpenPuzzle: (String) -> Unit,
-    onOpenScanner: () -> Unit,
+    onOpenTutorial: () -> Unit,
+    onOpenTacticsLab: () -> Unit = {},
+    onOpenMonograph: () -> Unit = {},
+    onOpenEngineMonograph: () -> Unit = {},
+    onOpenComposer: () -> Unit,
     onOpenGuide: () -> Unit,
     onImportPuzzle: (String, String) -> Unit,
     onClearImportError: () -> Unit,
@@ -120,12 +126,12 @@ fun LibraryScreen(
                 },
                 actions = {
                     IconButton(
-                        onClick = onOpenScanner,
-                        modifier = Modifier.testTag("scan_puzzle_button")
+                        onClick = onOpenComposer,
+                        modifier = Modifier.testTag("compose_puzzle_top_button")
                     ) {
                         Icon(
-                            painter = painterResource(R.drawable.ic_camera),
-                            contentDescription = stringResource(R.string.cd_scan_puzzle)
+                            painter = painterResource(R.drawable.ic_center_focus),
+                            contentDescription = stringResource(R.string.cd_compose_puzzle)
                         )
                     }
                     IconButton(
@@ -156,15 +162,12 @@ fun LibraryScreen(
         },
         floatingActionButton = {
             ExtendedFloatingActionButton(
-                onClick = {
-                    onClearImportError()
-                    showImportSheet = true
-                },
+                onClick = onOpenComposer,
                 modifier = Modifier
                     .navigationBarsPadding()
                     .testTag("import_puzzle_button"),
                 icon = { Icon(Icons.Default.Add, contentDescription = null) },
-                text = { Text(stringResource(R.string.action_import_puzzle)) },
+                text = { Text(stringResource(R.string.action_compose_puzzle)) },
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary
             )
@@ -190,6 +193,32 @@ fun LibraryScreen(
                         solvedCount = uiState.solvedCount,
                         totalProvedCells = uiState.totalProvedCells,
                         totalParDelta = uiState.totalParDelta
+                    )
+                }
+
+                item {
+                    InteractiveTourCard(
+                        completed = tutorialCompleted,
+                        onOpenTutorial = onOpenTutorial
+                    )
+                }
+
+                item {
+                    TacticsLabEntryCard(
+                        discoveredCount = labDiscoveredCount,
+                        onOpenTacticsLab = onOpenTacticsLab
+                    )
+                }
+
+                item {
+                    ProofMonographEntryCard(
+                        onOpenMonograph = onOpenMonograph
+                    )
+                }
+
+                item {
+                    EngineMonographEntryCard(
+                        onOpenEngineMonograph = onOpenEngineMonograph
                     )
                 }
 
@@ -223,9 +252,9 @@ fun LibraryScreen(
             ImportPuzzleSheetContent(
                 isImporting = uiState.isImporting,
                 errorMessage = uiState.importError,
-                onScanWithCamera = {
+                onOpenComposer = {
                     showImportSheet = false
-                    onOpenScanner()
+                    onOpenComposer()
                 },
                 onSubmit = onImportPuzzle,
                 onDismiss = { showImportSheet = false }
@@ -252,22 +281,20 @@ private fun HeroAtelierCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(148.dp)
+                    .height(156.dp)
             ) {
-                Image(
-                    painter = painterResource(id = R.drawable.img_atelier_banner),
-                    contentDescription = stringResource(R.string.cd_atelier_banner),
-                    contentScale = ContentScale.Crop,
+                AtelierHeroBlueprintCanvas(
                     modifier = Modifier.fillMaxSize()
                 )
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(
-                            Brush.verticalGradient(
+                            Brush.horizontalGradient(
                                 colors = listOf(
-                                    Color.Black.copy(alpha = 0.08f),
-                                    Color.Black.copy(alpha = 0.65f)
+                                    Color(0xFF0C152B).copy(alpha = 0.72f),
+                                    Color(0xFF0C152B).copy(alpha = 0.20f),
+                                    Color.Transparent
                                 )
                             )
                         )
@@ -346,6 +373,338 @@ private fun HeroAtelierCard(
                     }
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun InteractiveTourCard(
+    completed: Boolean,
+    onOpenTutorial: () -> Unit
+) {
+    val palette = LocalProofPalette.current
+    Card(
+        onClick = onOpenTutorial,
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(
+            containerColor = if (completed) {
+                MaterialTheme.colorScheme.surface
+            } else {
+                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+            }
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = if (completed) 1.dp else 2.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (!completed) {
+                    Modifier.border(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.35f),
+                        shape = MaterialTheme.shapes.medium
+                    )
+                } else Modifier
+            )
+            .testTag("start_tutorial_card")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = if (completed) palette.emeraldContainer else MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(42.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        painter = painterResource(
+                            if (completed) R.drawable.ic_fact_check else R.drawable.ic_psychology
+                        ),
+                        contentDescription = null,
+                        tint = if (completed) palette.emerald else MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    text = if (completed) {
+                        stringResource(R.string.action_replay_tutorial)
+                    } else {
+                        "Interactive Proof Tour · 4 Steps"
+                    },
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = if (completed) {
+                        "Revisit proofs, unnamed local AI patterns, generalization & Grid Composer validation."
+                    } else {
+                        "Learn proofs, discover unnamed local AI patterns, see why they work on every Sudoku, and verify custom grids offline."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun TacticsLabEntryCard(
+    discoveredCount: Int,
+    onOpenTacticsLab: () -> Unit
+) {
+    val palette = LocalProofPalette.current
+    Card(
+        onClick = onOpenTacticsLab,
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("open_tactics_lab_card")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = palette.amberContainer,
+                modifier = Modifier.size(42.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_lightbulb),
+                        contentDescription = null,
+                        tint = palette.amber,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.tactics_lab_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = palette.emeraldContainer
+                    ) {
+                        Text(
+                            text = "$discoveredCount / 8",
+                            fontFamily = JetBrainsMonoFontFamily,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.emerald,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = "Proof Codex, 5-Orbit Witness Lens & interactive symmetry drills for all 8 pattern classes.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun ProofMonographEntryCard(
+    onOpenMonograph: () -> Unit
+) {
+    Card(
+        onClick = onOpenMonograph,
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("open_monograph_card")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.size(42.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_menu_book),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.monograph_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        Text(
+                            text = "8 Ch · Par 4–40",
+                            fontFamily = JetBrainsMonoFontFamily,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = "Illustrated mini-book on minimal proofs, Atomic Fish & Wings, Par-17 Collapse Horizon & Lean 4 theorems.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun EngineMonographEntryCard(
+    onOpenEngineMonograph: () -> Unit
+) {
+    val palette = LocalProofPalette.current
+    Card(
+        onClick = onOpenEngineMonograph,
+        shape = MaterialTheme.shapes.medium,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("open_engine_monograph_card")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = palette.emeraldContainer,
+                modifier = Modifier.size(42.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_psychology),
+                        contentDescription = null,
+                        tint = palette.emerald,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.engine_monograph_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = palette.emeraldContainer
+                    ) {
+                        Text(
+                            text = "7 Ch · ASP & Lean 4",
+                            fontFamily = JetBrainsMonoFontFamily,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = palette.emerald,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+                Text(
+                    text = "Inside the on-device AI: Basic, Brave, Σ₂ᴾ Disjunctive & Multi-Shot ASP, Pattern Engine & Lean 4 → Kotlin extraction.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                contentDescription = null,
+                tint = palette.emerald,
+                modifier = Modifier.size(20.dp)
+            )
         }
     }
 }
@@ -540,7 +899,7 @@ private fun PuzzleCard(
 private fun ImportPuzzleSheetContent(
     isImporting: Boolean,
     errorMessage: String?,
-    onScanWithCamera: () -> Unit,
+    onOpenComposer: () -> Unit,
     onSubmit: (String, String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -611,16 +970,16 @@ private fun ImportPuzzleSheetContent(
             verticalAlignment = Alignment.CenterVertically
         ) {
             OutlinedButton(
-                onClick = onScanWithCamera,
+                onClick = onOpenComposer,
                 enabled = !isImporting
             ) {
                 Icon(
-                    painter = painterResource(R.drawable.ic_camera),
+                    painter = painterResource(R.drawable.ic_center_focus),
                     contentDescription = null,
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Camera")
+                Text("Grid UI")
             }
             OutlinedButton(
                 onClick = {

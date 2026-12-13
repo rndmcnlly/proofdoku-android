@@ -34,6 +34,12 @@ data class AspSolveResult(
     val errorMessage: String? = null
 )
 
+data class AtomIndexSpec(
+    val predicate: String,
+    val arity: Int,
+    val assumeFalseWhenAbsent: Boolean
+)
+
 enum class ClingoEngineStatus {
     INITIALIZING,
     READY,
@@ -43,16 +49,14 @@ enum class ClingoEngineStatus {
 interface AspSolver {
     val status: StateFlow<ClingoEngineStatus>
     val versionBanner: StateFlow<String>
-    val supportsIncremental: StateFlow<Boolean>
-    suspend fun solve(program: String, args: List<String> = listOf("1", "--outf=2")): AspSolveResult
     suspend fun solveIncremental(
         sessionKey: String,
         baseProgram: String,
         args: List<String>,
-        activeExternals: List<String>,
-        externalPredicate: String = "clue",
-        externalArity: Int = 3,
-        lastWitnessOnly: Boolean = true
+        indexSpecs: List<AtomIndexSpec>,
+        activeAtoms: List<String>,
+        lastWitnessOnly: Boolean = true,
+        optimalOnly: Boolean = false
     ): AspSolveResult
 }
 
@@ -71,13 +75,27 @@ class ClingoWebViewAspSolver(context: Context) : AspSolver {
     private val _versionBanner = MutableStateFlow("Clingo 6.0.0 (Initializing WASM...)")
     override val versionBanner: StateFlow<String> = _versionBanner.asStateFlow()
 
-    private val _supportsIncremental = MutableStateFlow(false)
-    override val supportsIncremental: StateFlow<Boolean> = _supportsIncremental.asStateFlow()
-
     private var webView: WebView? = null
 
+    private val assetCache = ConcurrentHashMap<String, CompletableDeferred<ByteArray>>()
+
     init {
+        prefetchLzmaAsset("clingo/clingo.js")
+        prefetchLzmaAsset("clingo/clingo.wasm")
         mainHandler.post { initWebView() }
+    }
+
+    private fun prefetchLzmaAsset(logicalPath: String) {
+        val deferred = CompletableDeferred<ByteArray>()
+        assetCache[logicalPath] = deferred
+        Thread {
+            try {
+                val bytes = appContext.assets.open("$logicalPath.lzma").use { LzmaDecoder.decode(it) }
+                deferred.complete(bytes)
+            } catch (e: Throwable) {
+                deferred.completeExceptionally(e)
+            }
+        }.start()
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -110,8 +128,19 @@ class ClingoWebViewAspSolver(context: Context) : AspSolver {
                     else -> "application/octet-stream"
                 }
                 return try {
-                    val stream = appContext.assets.open(assetPath)
-                    WebResourceResponse(mime, "utf-8", stream)
+                    val prefetched = assetCache.remove(assetPath)
+                    if (prefetched != null) {
+                        val bytes = kotlinx.coroutines.runBlocking { prefetched.await() }
+                        return WebResourceResponse(mime, "utf-8", ByteArrayInputStream(bytes))
+                    }
+                    val lzmaStream = runCatching { appContext.assets.open("$assetPath.lzma") }.getOrNull()
+                    if (lzmaStream != null) {
+                        val decoded = lzmaStream.use { LzmaDecoder.decode(it) }
+                        WebResourceResponse(mime, "utf-8", ByteArrayInputStream(decoded))
+                    } else {
+                        val stream = appContext.assets.open(assetPath)
+                        WebResourceResponse(mime, "utf-8", stream)
+                    }
                 } catch (_: Exception) {
                     WebResourceResponse("text/plain", "utf-8", 404, "Not Found", emptyMap(), ByteArrayInputStream(ByteArray(0)))
                 }
@@ -121,57 +150,14 @@ class ClingoWebViewAspSolver(context: Context) : AspSolver {
         webView = wv
     }
 
-    override suspend fun solve(program: String, args: List<String>): AspSolveResult = solveMutex.withLock {
-        val ready = withTimeoutOrNull(15_000L) { readyDeferred.await() }
-        if (ready == null || _status.value == ClingoEngineStatus.ERROR) {
-            return@withLock AspSolveResult(
-                resultStatus = "ERROR",
-                witnesses = emptyList(),
-                modelsCount = 0,
-                totalTimeMs = 0.0,
-                solverBanner = _versionBanner.value,
-                rawProgram = program,
-                errorMessage = "Clingo 6 WASM engine did not initialize in time."
-            )
-        }
-
-        val reqId = "req_${requestCounter.getAndIncrement()}"
-        val deferred = CompletableDeferred<Pair<String, String>>()
-        pendingRequests[reqId] = deferred
-
-        val argsJson = JSONArray(args).toString()
-        val jsCall = "window.runClingo(${JSONObject.quote(reqId)}, ${JSONObject.quote(program)}, ${JSONObject.quote(argsJson)});"
-        mainHandler.post {
-            webView?.evaluateJavascript(jsCall, null)
-        }
-
-        val response = withTimeoutOrNull(15_000L) { deferred.await() }
-        pendingRequests.remove(reqId)
-
-        if (response == null) {
-            return@withLock AspSolveResult(
-                resultStatus = "ERROR",
-                witnesses = emptyList(),
-                modelsCount = 0,
-                totalTimeMs = 0.0,
-                solverBanner = _versionBanner.value,
-                rawProgram = program,
-                errorMessage = "Clingo 6 solver timed out."
-            )
-        }
-
-        val (stdout, stderr) = response
-        return@withLock parseClingoJsonOutput(stdout, stderr, program)
-    }
-
     override suspend fun solveIncremental(
         sessionKey: String,
         baseProgram: String,
         args: List<String>,
-        activeExternals: List<String>,
-        externalPredicate: String,
-        externalArity: Int,
-        lastWitnessOnly: Boolean
+        indexSpecs: List<AtomIndexSpec>,
+        activeAtoms: List<String>,
+        lastWitnessOnly: Boolean,
+        optimalOnly: Boolean
     ): AspSolveResult = solveMutex.withLock {
         val ready = withTimeoutOrNull(15_000L) { readyDeferred.await() }
         if (ready == null || _status.value == ClingoEngineStatus.ERROR) {
@@ -185,34 +171,35 @@ class ClingoWebViewAspSolver(context: Context) : AspSolver {
                 errorMessage = "Clingo 6 WASM engine did not initialize in time."
             )
         }
-        if (!_supportsIncremental.value) {
-            return@withLock AspSolveResult(
-                resultStatus = "ERROR",
-                witnesses = emptyList(),
-                modelsCount = 0,
-                totalTimeMs = 0.0,
-                solverBanner = _versionBanner.value,
-                rawProgram = baseProgram,
-                errorMessage = "IncrementalSession is not supported by active WASM build."
-            )
-        }
 
         val reqId = "inc_${requestCounter.getAndIncrement()}"
         val deferred = CompletableDeferred<Pair<String, String>>()
         pendingRequests[reqId] = deferred
 
         val argsJson = JSONArray(args).toString()
-        val factsJson = JSONArray(activeExternals).toString()
+        val specsJson = JSONArray().apply {
+            for (spec in indexSpecs) {
+                put(
+                    JSONObject().apply {
+                        put("predicate", spec.predicate)
+                        put("arity", spec.arity)
+                        put("assumeFalse", spec.assumeFalseWhenAbsent)
+                    }
+                )
+            }
+        }.toString()
+        val atomsJson = JSONArray(activeAtoms).toString()
+
         val jsCall = buildString {
             append("window.solveIncremental(")
             append(JSONObject.quote(reqId)).append(", ")
             append(JSONObject.quote(sessionKey)).append(", ")
             append(JSONObject.quote(baseProgram)).append(", ")
             append(JSONObject.quote(argsJson)).append(", ")
-            append(JSONObject.quote(factsJson)).append(", ")
-            append(JSONObject.quote(externalPredicate)).append(", ")
-            append(externalArity).append(", ")
-            append(lastWitnessOnly)
+            append(JSONObject.quote(specsJson)).append(", ")
+            append(JSONObject.quote(atomsJson)).append(", ")
+            append(lastWitnessOnly).append(", ")
+            append(optimalOnly)
             append(");")
         }
         mainHandler.post {
@@ -256,6 +243,7 @@ class ClingoWebViewAspSolver(context: Context) : AspSolver {
             val root = JSONObject(trimmed.substring(jsonStart))
             val result = root.optString("Result", "UNKNOWN")
             val solver = root.optString("Solver", _versionBanner.value)
+            val errField = root.optString("Error", "")
             val modelsObj = root.optJSONObject("Models")
             val modelsNum = modelsObj?.optInt("Number", 0) ?: 0
             val timeObj = root.optJSONObject("Time")
@@ -294,7 +282,7 @@ class ClingoWebViewAspSolver(context: Context) : AspSolver {
                 solverBanner = solver,
                 rawProgram = program,
                 optimalCost = optimalCost,
-                errorMessage = stderr.takeIf { it.isNotBlank() && result == "UNKNOWN" }
+                errorMessage = errField.ifBlank { stderr }.takeIf { it.isNotBlank() && (result == "ERROR" || result == "UNKNOWN") }
             )
         } catch (e: Exception) {
             AspSolveResult(
@@ -312,14 +300,7 @@ class ClingoWebViewAspSolver(context: Context) : AspSolver {
     private inner class JsBridge {
         @JavascriptInterface
         fun onReady(version: String) {
-            onReady(version, false)
-        }
-
-        @JavascriptInterface
-        fun onReady(version: String, incrementalSupported: Boolean) {
-            _supportsIncremental.value = incrementalSupported
-            _versionBanner.value = version.ifBlank { "clingo version 6.0.0" } +
-                if (incrementalSupported) " (incremental)" else ""
+            _versionBanner.value = "${version.ifBlank { "clingo version 6.0.0" }} (incremental)"
             _status.value = ClingoEngineStatus.READY
             readyDeferred.complete(Unit)
         }

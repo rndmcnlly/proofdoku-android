@@ -45,6 +45,7 @@ import com.example.engine.CellCoord
 import com.example.engine.InferenceBoard
 import com.example.engine.ProofPhase
 import com.example.engine.ProvedStepRecord
+import com.example.engine.WitnessLocus
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalProofPalette
 
@@ -62,7 +63,8 @@ fun SudokuGrid(
     tacticsHintCells: Set<Int>,
     inspectedStep: ProvedStepRecord?,
     onCellTap: (Int) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    locusOverlayTheoremIndex: Int? = null
 ) {
     val palette = LocalProofPalette.current
     val infiniteTransition = rememberInfiniteTransition(label = "hintPulse")
@@ -115,6 +117,9 @@ fun SudokuGrid(
 
                             val ambiguity = inferenceBoard.ambiguityAt(idx).coerceIn(0, 9)
                             val cellCandidates = inferenceBoard.candidatesAt(idx)
+                            val overlayLocus = if (locusOverlayTheoremIndex != null && idx != locusOverlayTheoremIndex) {
+                                CellCoord.fromIndex(locusOverlayTheoremIndex).witnessLocusOf(CellCoord(row, col))
+                            } else null
 
                             val targetBg = when {
                                 isConclusion && isConclusionOptimalPar -> palette.optimalBg
@@ -124,7 +129,9 @@ fun SudokuGrid(
                                 isInspectedTarget -> palette.emeraldContainer
                                 isInspectedWitness -> palette.amberContainer
                                 isStrategyHint || isTacticsHint -> palette.hintBg.copy(alpha = pulseAlpha)
+                                overlayLocus != null && value == 0 && ambiguity == 9 -> locusSurfaceTint(overlayLocus)
                                 phase == ProofPhase.TACTICS && value == 0 -> palette.ambiguityTints[ambiguity]
+                                overlayLocus != null && value != 0 -> locusGivenTint(overlayLocus)
                                 value != 0 && isGiven -> palette.givenCellBg
                                 else -> palette.emptyCellBg
                             }
@@ -248,6 +255,18 @@ fun SudokuGrid(
                                         )
                                     }
                                 }
+
+                                // Subtle Witness Locus corner pip when Orbit Lens is active
+                                if (overlayLocus != null) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopStart)
+                                            .padding(2.dp)
+                                            .size(4.5.dp)
+                                            .clip(CircleShape)
+                                            .background(locusAccentColor(overlayLocus).copy(alpha = if (isEvidence) 1f else 0.72f))
+                                    )
+                                }
                             }
                         }
                     }
@@ -256,6 +275,18 @@ fun SudokuGrid(
         }
     }
 }
+
+fun locusAccentColor(locus: WitnessLocus): Color = when (locus) {
+    WitnessLocus.CAGE_LINE -> Color(0xFF0D9488)      // Teal
+    WitnessLocus.CAGE_DIAGONAL -> Color(0xFF7C3AED)  // Violet
+    WitnessLocus.LINE_RAY -> Color(0xFF2563EB)       // Cobalt
+    WitnessLocus.CHUTE_FLANK -> Color(0xFFD97706)    // Amber
+    WitnessLocus.FAR_FIELD -> Color(0xFF64748B)      // Slate
+}
+
+private fun locusSurfaceTint(locus: WitnessLocus): Color = locusAccentColor(locus).copy(alpha = 0.11f)
+
+private fun locusGivenTint(locus: WitnessLocus): Color = locusAccentColor(locus).copy(alpha = 0.17f)
 
 @Composable
 private fun MiniCandidatesGrid(

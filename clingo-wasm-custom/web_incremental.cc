@@ -1,4 +1,3 @@
-#include <clingo/app.h>
 #include <clingo/base.h>
 #include <clingo/control.h>
 #include <clingo/core.h>
@@ -9,8 +8,9 @@
 #include <emscripten.h>
 #include <emscripten/bind.h>
 
-#include <algorithm>
 #include <chrono>
+#include <cstdint>
+#include <cstdio>
 #include <sstream>
 #include <string>
 #include <unordered_map>
@@ -36,7 +36,7 @@ std::string json_escape(std::string const &s) {
             default:
                 if (c < 0x20) {
                     char buf[8];
-                    snprintf(buf, sizeof(buf), "\\u%04x", c);
+                    std::snprintf(buf, sizeof(buf), "\\u%04x", c);
                     out += buf;
                 } else {
                     out.push_back(static_cast<char>(c));
@@ -83,52 +83,28 @@ bool collect_symbol_callback(clingo_symbol_t const *symbols, size_t symbols_size
     return true;
 }
 
+struct WitnessRecord {
+    std::vector<std::string> atoms;
+    std::vector<int64_t> costs;
+};
+
+struct IndexedAtom {
+    std::string name;
+    clingo_literal_t literal;
+    bool assumeFalseWhenAbsent;
+};
+
 } // namespace
 
-auto run(std::string input, std::vector<std::string> const &args) -> int {
-    static clingo_application_t app = {
-        nullptr,
-        nullptr,
-        nullptr,
-        [](clingo_control_t *control, [[maybe_unused]] clingo_string_t const *files,
-           [[maybe_unused]] size_t files_size, void *data) -> bool {
-            auto &str = *static_cast<std::string *>(data);
-            return clingo_control_parse_string(control, str.data(), str.size()) &&
-                   clingo_control_main(control);
-        },
-        nullptr,
-        nullptr,
-        nullptr,
-    };
-    int code = 1;
-    clingo_lib_t *lib = nullptr;
-    auto c_args = std::vector<clingo_string_t>(args.size());
-    std::ranges::transform(args, c_args.begin(),
-                           [](auto const &str) { return clingo_string_t{str.data(), str.size()}; });
-    if (clingo_lib_new(clingo_lib_flags_slotted | clingo_lib_flags_fast_release, clingo_log_level_info,
-                       nullptr, nullptr, MESSAGE_LIMIT, &lib)) {
-        clingo_main(lib, c_args.data(), c_args.size(), &app, static_cast<void *>(&input), &code);
-    }
-    clingo_lib_release(lib);
-    return code;
-}
-
-auto run_default(std::vector<std::string> const &args) -> int {
-    int code = 1;
-    clingo_lib_t *lib = nullptr;
-    auto c_args = std::vector<clingo_string_t>(args.size());
-    std::ranges::transform(args, c_args.begin(),
-                           [](auto const &str) { return clingo_string_t{str.data(), str.size()}; });
-    if (clingo_lib_new(clingo_lib_flags_slotted | clingo_lib_flags_fast_release, clingo_log_level_info,
-                       nullptr, nullptr, MESSAGE_LIMIT, &lib)) {
-        clingo_main(lib, c_args.data(), c_args.size(), nullptr, nullptr, &code);
-    }
-    clingo_lib_release(lib);
-    return code;
+std::string clingoVersion() {
+    int major = 0, minor = 0, revision = 0;
+    clingo_version(&major, &minor, &revision);
+    return "clingo version " + std::to_string(major) + "." + std::to_string(minor) + "." +
+           std::to_string(revision);
 }
 
 //! Persistent grounded Clingo 6 session supporting multi-shot solving with solver assumptions
-//! over `#external` atoms without re-parsing or re-grounding the logic program.
+//! without re-parsing or re-grounding the logic program.
 class IncrementalSession {
 public:
     explicit IncrementalSession(std::vector<std::string> const &args) {
@@ -190,132 +166,162 @@ public:
         return true;
     }
 
-    std::vector<std::string> indexExternalAtoms(std::string const &predicate, int arity) {
-        std::vector<std::string> names;
+    int indexAtoms(std::string const &predicate, int arity, bool assumeFalseWhenAbsent) {
         if (!isValid()) {
             if (lastError_.empty()) lastError_ = "IncrementalSession is not initialized.";
-            return names;
+            return -1;
         }
         clingo_base_t const *base = nullptr;
         if (!clingo_control_base(control_, &base) || base == nullptr) {
             lastError_ = capture_clingo_error();
-            return names;
+            return -1;
         }
         clingo_signature_t sig{predicate.data(), predicate.size(), static_cast<size_t>(arity), true};
         clingo_atom_base_t const *atoms = nullptr;
         bool found = false;
         if (!clingo_base_atoms_find(base, &sig, &atoms, &found)) {
             lastError_ = capture_clingo_error();
-            return names;
+            return -1;
         }
         if (!found || atoms == nullptr) {
-            return names;
+            return 0;
         }
         size_t count = 0;
         if (!clingo_atom_base_size(atoms, &count)) {
             lastError_ = capture_clingo_error();
-            return names;
+            return -1;
         }
-        names.reserve(count);
+        int added = 0;
         for (size_t i = 0; i < count; ++i) {
             clingo_symbol_t sym{};
             clingo_literal_t lit = 0;
             if (!clingo_atom_base_symbol(atoms, i, &sym) || !clingo_atom_base_literal(atoms, i, &lit)) {
                 lastError_ = capture_clingo_error();
-                return names;
+                return -1;
             }
             clingo_string_builder_clear(builder_);
             if (!clingo_symbol_to_string(sym, builder_)) {
                 lastError_ = capture_clingo_error();
-                return names;
+                return -1;
             }
             clingo_string_t str{nullptr, 0};
             if (!clingo_string_builder_string(builder_, &str)) {
                 lastError_ = capture_clingo_error();
-                return names;
+                return -1;
             }
             std::string name(str.data, str.size);
-            if (externalLiterals_.find(name) == externalLiterals_.end()) {
-                orderedExternals_.emplace_back(name, lit);
+            auto it = atomIndex_.find(name);
+            if (it == atomIndex_.end()) {
+                atomIndex_[name] = orderedAtoms_.size();
+                orderedAtoms_.push_back(IndexedAtom{std::move(name), lit, assumeFalseWhenAbsent});
+                ++added;
+            } else {
+                orderedAtoms_[it->second].literal = lit;
+                orderedAtoms_[it->second].assumeFalseWhenAbsent = assumeFalseWhenAbsent;
             }
-            externalLiterals_[name] = lit;
-            names.push_back(std::move(name));
         }
-        return names;
+        return added;
     }
 
-    void clearIndexedExternals() {
-        externalLiterals_.clear();
-        orderedExternals_.clear();
+    void clearIndexedAtoms() {
+        atomIndex_.clear();
+        orderedAtoms_.clear();
     }
 
-    std::string solveWithAssumptions(std::vector<std::string> const &activeExternals,
-                                     bool lastWitnessOnly) {
+    std::string solveWithAssumptions(std::vector<std::string> const &activeAtoms,
+                                     bool lastWitnessOnly,
+                                     bool optimalOnly) {
         if (!isValid()) {
             return make_error_json("IncrementalSession is closed.");
         }
         auto start = std::chrono::steady_clock::now();
 
-        std::unordered_set<std::string> activeSet(activeExternals.begin(), activeExternals.end());
+        std::unordered_set<std::string> activeSet(activeAtoms.begin(), activeAtoms.end());
         std::vector<clingo_literal_t> assumptions;
-        assumptions.reserve(orderedExternals_.size());
-        for (auto const &entry : orderedExternals_) {
-            if (activeSet.find(entry.first) != activeSet.end()) {
-                assumptions.push_back(entry.second);
-            } else {
-                assumptions.push_back(-entry.second);
+        assumptions.reserve(activeSet.size() + 64);
+
+        for (auto const &entry : orderedAtoms_) {
+            if (activeSet.find(entry.name) != activeSet.end()) {
+                assumptions.push_back(entry.literal);
+            } else if (entry.assumeFalseWhenAbsent) {
+                assumptions.push_back(-entry.literal);
             }
         }
 
         clingo_solve_handle_t *handle = nullptr;
-        if (!clingo_control_solve(control_, clingo_solve_mode_yield, assumptions.data(),
+        clingo_solve_mode_bitset_t mode = lastWitnessOnly ? clingo_solve_mode_default : clingo_solve_mode_yield;
+        if (!clingo_control_solve(control_, mode, assumptions.data(),
                                   assumptions.size(), nullptr, nullptr, &handle)) {
             lastError_ = capture_clingo_error();
             return make_error_json(lastError_);
         }
 
-        std::vector<std::vector<std::string>> witnesses;
+        std::vector<WitnessRecord> witnesses;
         int modelsFound = 0;
+        bool optimalityProven = false;
         bool ok = true;
-        while (true) {
-            if (!clingo_solve_handle_resume(handle)) {
+        clingo_solve_result_bitset_t solveResult = clingo_solve_result_empty;
+
+        if (lastWitnessOnly) {
+            if (!clingo_solve_handle_get(handle, &solveResult)) {
                 lastError_ = capture_clingo_error();
                 ok = false;
-                break;
-            }
-            clingo_model_t *model = nullptr;
-            if (!clingo_solve_handle_model(handle, &model)) {
-                lastError_ = capture_clingo_error();
-                ok = false;
-                break;
-            }
-            if (model == nullptr) {
-                break;
-            }
-            ++modelsFound;
-            std::vector<std::string> symbols;
-            SymbolCollectContext ctx{builder_, &symbols};
-            if (!clingo_model_symbols(model, clingo_show_type_shown, collect_symbol_callback, &ctx)) {
-                lastError_ = capture_clingo_error();
-                ok = false;
-                break;
-            }
-            if (lastWitnessOnly) {
-                if (witnesses.empty()) {
-                    witnesses.push_back(std::move(symbols));
-                } else {
-                    witnesses[0] = std::move(symbols);
+            } else if ((solveResult & clingo_solve_result_satisfiable) != 0) {
+                clingo_model_t const *lastModel = nullptr;
+                if (!clingo_solve_handle_last(handle, &lastModel)) {
+                    lastError_ = capture_clingo_error();
+                    ok = false;
+                } else if (lastModel != nullptr) {
+                    modelsFound = 1;
+                    bool proven = false;
+                    if (clingo_model_optimality_proven(lastModel, &proven) && proven) {
+                        optimalityProven = true;
+                    }
+                    WitnessRecord rec;
+                    if (!extract_model(lastModel, rec)) {
+                        ok = false;
+                    } else {
+                        witnesses.push_back(std::move(rec));
+                    }
                 }
-            } else {
-                witnesses.push_back(std::move(symbols));
+            }
+        } else {
+            while (true) {
+                if (!clingo_solve_handle_resume(handle)) {
+                    lastError_ = capture_clingo_error();
+                    ok = false;
+                    break;
+                }
+                clingo_model_t *model = nullptr;
+                if (!clingo_solve_handle_model(handle, &model)) {
+                    lastError_ = capture_clingo_error();
+                    ok = false;
+                    break;
+                }
+                if (model == nullptr) {
+                    break;
+                }
+                bool proven = false;
+                if (clingo_model_optimality_proven(model, &proven) && proven) {
+                    optimalityProven = true;
+                }
+                if (optimalOnly && !proven) {
+                    continue;
+                }
+                ++modelsFound;
+                WitnessRecord rec;
+                if (!extract_model(model, rec)) {
+                    ok = false;
+                    break;
+                }
+                witnesses.push_back(std::move(rec));
+            }
+            if (ok && !clingo_solve_handle_get(handle, &solveResult)) {
+                lastError_ = capture_clingo_error();
+                ok = false;
             }
         }
 
-        clingo_solve_result_bitset_t solveResult = clingo_solve_result_empty;
-        if (ok && !clingo_solve_handle_get(handle, &solveResult)) {
-            lastError_ = capture_clingo_error();
-            ok = false;
-        }
         clingo_solve_handle_close(handle);
 
         if (!ok) {
@@ -326,24 +332,35 @@ public:
         double elapsedSeconds = std::chrono::duration<double>(end - start).count();
 
         std::string status = "UNKNOWN";
-        if ((solveResult & clingo_solve_result_satisfiable) != 0) {
+        if (optimalityProven) {
+            status = "OPTIMUM FOUND";
+        } else if ((solveResult & clingo_solve_result_satisfiable) != 0) {
             status = "SATISFIABLE";
         } else if ((solveResult & clingo_solve_result_unsatisfiable) != 0) {
             status = "UNSATISFIABLE";
         }
 
         std::ostringstream oss;
-        oss << "{\"Solver\":\"clingo version 6.0.0 (incremental)\",\"Result\":\"" << status
-            << "\",\"Models\":{\"Number\":" << modelsFound << "},\"Call\":[{\"Witnesses\":[";
+        oss << "{\"Solver\":\"" << json_escape(clingoVersion()) << " (incremental)\",\"Result\":\""
+            << status << "\",\"Models\":{\"Number\":" << modelsFound << "},\"Call\":[{\"Witnesses\":[";
         for (size_t wi = 0; wi < witnesses.size(); ++wi) {
             if (wi > 0) oss << ",";
             oss << "{\"Value\":[";
-            auto const &atoms = witnesses[wi];
+            auto const &atoms = witnesses[wi].atoms;
             for (size_t ai = 0; ai < atoms.size(); ++ai) {
                 if (ai > 0) oss << ",";
                 oss << "\"" << json_escape(atoms[ai]) << "\"";
             }
-            oss << "]}";
+            oss << "]";
+            if (!witnesses[wi].costs.empty()) {
+                oss << ",\"Costs\":[";
+                for (size_t ci = 0; ci < witnesses[wi].costs.size(); ++ci) {
+                    if (ci > 0) oss << ",";
+                    oss << witnesses[wi].costs[ci];
+                }
+                oss << "]";
+            }
+            oss << "}";
         }
         oss << "]}],\"Time\":{\"Total\":" << elapsedSeconds << "}}";
         return oss.str();
@@ -354,8 +371,8 @@ public:
     }
 
     void close() {
-        externalLiterals_.clear();
-        orderedExternals_.clear();
+        atomIndex_.clear();
+        orderedAtoms_.clear();
         if (control_ != nullptr) {
             clingo_control_release(control_);
             control_ = nullptr;
@@ -371,9 +388,23 @@ public:
     }
 
 private:
+    bool extract_model(clingo_model_t const *model, WitnessRecord &out) {
+        SymbolCollectContext ctx{builder_, &out.atoms};
+        if (!clingo_model_symbols(model, clingo_show_type_shown, collect_symbol_callback, &ctx)) {
+            lastError_ = capture_clingo_error();
+            return false;
+        }
+        int64_t const *costs = nullptr;
+        size_t costsSize = 0;
+        if (clingo_model_cost(model, &costs, &costsSize) && costs != nullptr && costsSize > 0) {
+            out.costs.assign(costs, costs + costsSize);
+        }
+        return true;
+    }
+
     std::string make_error_json(std::string const &msg) const {
         std::ostringstream oss;
-        oss << "{\"Solver\":\"clingo version 6.0.0 (incremental)\",\"Result\":\"ERROR\","
+        oss << "{\"Solver\":\"" << json_escape(clingoVersion()) << " (incremental)\",\"Result\":\"ERROR\","
             << "\"Error\":\"" << json_escape(msg) << "\",\"Models\":{\"Number\":0},\"Call\":[],"
             << "\"Time\":{\"Total\":0.0}}";
         return oss.str();
@@ -382,23 +413,22 @@ private:
     clingo_lib_t *lib_ = nullptr;
     clingo_control_t *control_ = nullptr;
     clingo_string_builder_t *builder_ = nullptr;
-    std::unordered_map<std::string, clingo_literal_t> externalLiterals_;
-    std::vector<std::pair<std::string, clingo_literal_t>> orderedExternals_;
+    std::unordered_map<std::string, size_t> atomIndex_;
+    std::vector<IndexedAtom> orderedAtoms_;
     std::string lastError_;
 };
 
 EMSCRIPTEN_BINDINGS(module) {
     using namespace emscripten;
-    function("run", &run);
-    function("run_default", &run_default);
+    function("clingoVersion", &clingoVersion);
     register_vector<std::string>("StringVec");
     class_<IncrementalSession>("IncrementalSession")
         .constructor<std::vector<std::string> const &>()
         .function("isValid", &IncrementalSession::isValid)
         .function("parseString", &IncrementalSession::parseString)
         .function("groundBase", &IncrementalSession::groundBase)
-        .function("indexExternalAtoms", &IncrementalSession::indexExternalAtoms)
-        .function("clearIndexedExternals", &IncrementalSession::clearIndexedExternals)
+        .function("indexAtoms", &IncrementalSession::indexAtoms)
+        .function("clearIndexedAtoms", &IncrementalSession::clearIndexedAtoms)
         .function("solveWithAssumptions", &IncrementalSession::solveWithAssumptions)
         .function("lastError", &IncrementalSession::lastError)
         .function("close", &IncrementalSession::close);

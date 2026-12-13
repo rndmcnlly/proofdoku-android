@@ -331,7 +331,6 @@ fun GameScreen(
         ) {
             AspInspectorSheetContent(
                 clingoVersion = uiState.clingoVersion,
-                isIncremental = uiState.isIncrementalSolver,
                 lastSolveMs = uiState.lastAspMs,
                 aspProgram = uiState.lastAspProgram.ifBlank {
                     "% Tap any blank cell to enter Tactics Phase and inspect live Clingo 6 ASP queries."
@@ -393,10 +392,8 @@ private fun ScoreAndSolverBar(uiState: GameUiState) {
                 if (uiState.isSolverBusy) {
                     CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 2.dp)
                 }
-                val modeTag = if (uiState.isIncrementalSolver) "Inc · " else ""
                 Text(
-                    text = uiState.lastAspMs?.let { "Clingo 6 · $modeTag${it.toInt()}ms" }
-                        ?: if (uiState.isIncrementalSolver) "Clingo 6 Incremental" else "Clingo 6 Ready",
+                    text = uiState.lastAspMs?.let { "Clingo 6 · ${it.toInt()}ms" } ?: "Clingo 6 Ready",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -439,8 +436,19 @@ private fun ControlDeck(
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurface
                         )
+                        val detailLine = buildString {
+                            if (step.patternName.isNotBlank()) {
+                                append(step.patternName)
+                                append(" · ")
+                            }
+                            if (step.locusSummary.isNotBlank()) {
+                                append(step.locusSummary)
+                                append(" · ")
+                            }
+                            append("${step.evidenceIndices.size}/${step.par} Par")
+                        }
                         Text(
-                            text = "Witnesses highlighted in amber (${step.evidenceIndices.size}/${step.par} Par)",
+                            text = detailLine,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -544,16 +552,25 @@ private fun ControlDeck(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = "Proving $targetLabel",
-                                style = MaterialTheme.typography.titleMedium
-                            )
+                            Column {
+                                Text(
+                                    text = "Theorem $targetLabel",
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                                uiState.theoremSeatSummary?.let { seat ->
+                                    Text(
+                                        text = seat,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
                                 color = if (uiState.isConclusionOptimalPar) palette.emeraldContainer else MaterialTheme.colorScheme.surfaceVariant
                             ) {
                                 Text(
-                                    text = "Cited ${uiState.evidenceIndices.size} · $parText",
+                                    text = "Witnesses ${uiState.evidenceIndices.size} · $parText",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = if (uiState.isConclusionOptimalPar) palette.emerald else MaterialTheme.colorScheme.onSurface,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -611,6 +628,46 @@ private fun ControlDeck(
 
                         if (uiState.isConclusionProved) {
                             val digit = candidates.first()
+                            val classification = uiState.liveClassification
+                            if (classification != null) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = palette.emeraldContainer.copy(alpha = 0.72f),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("live_pattern_badge")
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = classification.badgeLabel,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold,
+                                                color = palette.emerald
+                                            )
+                                            Text(
+                                                text = classification.patternClass.tier.label,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                        if (classification.locusSummary.isNotBlank()) {
+                                            Text(
+                                                text = classification.locusSummary,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurface
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                             Button(
                                 onClick = onCommitProof,
                                 modifier = Modifier
@@ -765,14 +822,34 @@ private fun ProofLogSheetContent(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "#${step.stepNumber} · ${step.cellLabel} = ${step.digit}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontFamily = JetBrainsMonoFontFamily
+                                    )
+                                    if (step.patternName.isNotBlank()) {
+                                        Text(
+                                            text = step.patternName,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
                                 Text(
-                                    text = "#${step.stepNumber} · ${step.cellLabel} = ${step.digit}",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontFamily = JetBrainsMonoFontFamily
-                                )
-                                Text(
-                                    text = "Witnesses: ${step.evidenceIndices.joinToString(", ") { CellCoord.fromIndex(it).label }}",
+                                    text = if (step.locusSummary.isNotBlank()) {
+                                        step.locusSummary
+                                    } else {
+                                        "Witnesses: ${step.evidenceIndices.joinToString(", ") { CellCoord.fromIndex(it).label }}"
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 2,
@@ -800,7 +877,6 @@ private fun ProofLogSheetContent(
 @Composable
 private fun AspInspectorSheetContent(
     clingoVersion: String,
-    isIncremental: Boolean,
     lastSolveMs: Double?,
     aspProgram: String
 ) {
@@ -819,7 +895,6 @@ private fun AspInspectorSheetContent(
         Text(
             text = buildString {
                 append(clingoVersion)
-                append(if (isIncremental) " · Incremental assumptions" else " · One-shot grounding")
                 if (lastSolveMs != null) append(" · Last run: ${"%.1f".format(lastSolveMs)} ms")
             },
             style = MaterialTheme.typography.labelMedium,
