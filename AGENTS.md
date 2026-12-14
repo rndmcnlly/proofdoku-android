@@ -78,14 +78,14 @@ Derived empirically and formally via Potassco Clingo 6.0.0 Answer Set Programmin
 
 Keep each bounded context cleanly decoupled:
 
-1. **Proof Domain Core** (`com.example.engine`: `VerifiedLeanKernel.kt`, `SudokuBoard.kt`, `ProofTaxonomy.kt`, `PuzzleCatalog.kt`, `TutorialCatalog.kt`, `ProofMonographCatalog.kt`, `EngineMonographCatalog.kt`)
-   - Pure Kotlin mathematical types (`CellCoord`, `CageSeat`, `WitnessLocus`, `ProofPatternClass`, `ProofClassification`, `ProofTaxonomyClassifier`, `InferenceBoard`, `ProvedStepRecord`) delegating core geometry, classification, and MRV ordering to the Lean 4.16.0 AST-extracted `VerifiedLeanKernel`.
+1. **Proof Domain Core** (`org.designreasoning.proofdoku.engine`: `VerifiedLeanKernel.kt`, `SudokuBoard.kt`, `SudokuSymmetry.kt`, `ProofTaxonomy.kt`, `PuzzleCatalog.kt`, `TutorialCatalog.kt`, `ProofMonographCatalog.kt`, `EngineMonographCatalog.kt`)
+   - Pure Kotlin mathematical types (`CellCoord`, `CageSeat`, `WitnessLocus`, `ProofPatternClass`, `ProofClassification`, `ProofTaxonomyClassifier`, `InferenceBoard`, `ProvedStepRecord`, `SudokuAutomorphism`) delegating core geometry, classification, and MRV ordering to the Lean 4.16.0 AST-extracted `VerifiedLeanKernel`.
    - **Rule**: No Compose, Room, WebView, or raw Clingo ASP atom parsing in domain classifiers. Never hand-edit `VerifiedLeanKernel.kt` — edit `proofs/ProofdokuKernel.lean`, verify zero `sorryAx`, and regenerate via `LEAN_PATH=proofs lean --run proofs/ExtractKotlin.lean`.
-2. **Symbolic Solver ACL** (`ClingoProofService.kt`, `ClingoProgramBuilder.kt`, `AspSolver.kt`, `LzmaDecoder.kt`, `assets/clingo/*`)
+2. **Symbolic Solver ACL** (`ClingoProofService.kt`, `ClingoProgramBuilder.kt`, `AspSolver.kt`, `LzmaDecoder.kt`, `assets/clingo/*`, `assets/puzzles/graded_corpus.lzma`)
    - Translates Domain Boards/Theorems/Witnesses ↔ Potassco Clingo 6 ASP atoms (`fill/3`, `clued/2`, `conclusion/2`, `premise/2`, `alt_fill/3`, `bot`).
    - **Rule**: Never let raw ASP predicate strings leak into ViewModels or Compose UI (except read-only display in the ASP Inspector sheet).
    - **Solver Invariant**: Use `--enum-mode=brave,query --project --models=0` ONLY for `computeInferences`. NEVER combine `brave,query` with `--opt-mode=optN` on the disjunctive saturation encodings (`computeStrategyHints` / `computeTacticsHints` must stay on `--enum-mode=brave`).
-3. **Persistence ACL** (`com.example.data`: `PuzzleRepository.kt`, `PuzzleDao.kt`, `PuzzleProgressEntity.kt`)
+3. **Persistence ACL** (`org.designreasoning.proofdoku.data`: `PuzzleRepository.kt`, `PuzzleDao.kt`, `PuzzleProgressEntity.kt`)
    - Translates Room CSV/JSON columns ↔ `SavedPuzzleState` and `ProvedStepRecord`.
    - **Rule**: Always deserialize newly added JSON step metadata with `optString` defaults so existing saved games never break.
 4. **Puzzle Composer & Validation Context** (`PuzzleComposerScreen.kt`, `PuzzleComposerViewModel.kt`)
@@ -97,9 +97,9 @@ Keep each bounded context cleanly decoupled:
 ## 5. Stigmergic Engineering Guardrails
 
 - **Release APK Size Budget**: Keep the final Release APK **strictly under `3,113,437` bytes** (target `<= 2.2 MB`).
-  - `clingo.wasm` and `clingo.js` MUST ship as 7-Zip LZMA1 `.lzma` assets (`noCompress += listOf("lzma")`), decoded off-main-thread by `LzmaDecoder`.
+  - `clingo.wasm`, `clingo.js`, and `puzzles/graded_corpus.lzma` MUST ship as 7-Zip LZMA1 `.lzma` assets (`noCompress += listOf("lzma")`), decoded off-main-thread by `LzmaDecoder`.
   - Prefer procedural Compose `Canvas` vector artwork over raster PNG/WebP banners.
 - **Zero Cloud / Zero Network / Zero Permissions**: All ASP reasoning, proof taxonomy classification, Lean-extracted geometry, and Grid Composer validation run 100% locally on-device with zero Android permissions declared.
 - **Build & Signing Safety**: Never modify `signingConfigs`, `buildTypes.*.signingConfig`, or `debug.keystore*` in `app/build.gradle.kts`.
 - **Living Research Log (`RESEARCH.md`)**: Whenever running host or on-device Clingo 6 experiments, discovering new proof pattern classes, or benchmarking solver encodings, append dated findings and exact measurements incrementally to `/RESEARCH.md`.
-- **Verification**: Whenever changing domain geometry, taxonomy rules, Lean kernel definitions, LZMA assets, or solver ACL code, run `./gradlew :app:testDebugUnitTest` and verify `VerifiedLeanKernelTest`, `EngineMonographTest`, `ProofMonographTest`, `ProofTaxonomyTest`, `LzmaDecoderTest`, `ClingoProofServiceTest`, `TutorialPipelineTest`, `PuzzleComposerTest`, and `RichMonographTextTest` all pass.
+- **Verification**: Whenever changing domain geometry, taxonomy rules, Lean kernel definitions, LZMA assets, or solver ACL code, run `./gradlew :app:testDebugUnitTest` and verify `VerifiedLeanKernelTest`, `EngineMonographTest`, `ProofMonographTest`, `ProofTaxonomyTest`, `LzmaDecoderTest`, `GradedCorpusTest`, `ClingoProofServiceTest`, `TutorialPipelineTest`, `PuzzleComposerTest`, and `RichMonographTextTest` all pass.

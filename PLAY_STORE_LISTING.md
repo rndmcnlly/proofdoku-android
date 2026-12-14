@@ -46,7 +46,8 @@ Proofdoku pairs the game with two interactive mini-books born from an unusual co
 ALSO INCLUDED
 - Interactive 4-Step Proof Tour to learn the rules in minutes
 - Tactics Lab with symmetry-transform drills (rotate, mirror, relabel digits) across all 8 proof pattern classes
-- Built-in puzzle library plus tactile 9x9 Grid Composer and 81-digit string import
+- 36 Clingo-graded unique puzzles spanning Tutorial through Master (Par 4 to Par 23), covering all 8 proof pattern classes, with one-tap Symmetry Remix across 1.2 trillion isomorphic variants
+- Tactile 9x9 Grid Composer and 81-digit string import with offline uniqueness verification
 - 100% offline, zero Android permissions, no ads, no tracking, no accounts
 ```
 
@@ -120,7 +121,7 @@ Google Play Console requires the following static assets before production relea
 
 ## 5. Technical Release & Pre-Upload Checklist
 
-- [ ] **Package ID (`applicationId`)**: Verify unique non-`com.example` `applicationId` in `app/build.gradle.kts` (currently `com.aistudio.proofdoku.*`).
+- [x] **Package ID (`applicationId` & `namespace`)**: Configured to `org.designreasoning.proofdoku` in `app/build.gradle.kts`.
 - [ ] **Version Code & Name**: Bump `versionCode` (integer) and `versionName` (e.g., `1.0.0`) before each Play upload.
 - [ ] **Release Artifact**: Build signed Android App Bundle (`.aab`) via `./gradlew :app:bundleRelease` (or AI Studio Export → AAB).
 - [ ] **Lean 4 Provenance Check**: Re-run `lean -o proofs/ProofdokuKernel.olean proofs/ProofdokuKernel.lean && LEAN_PATH=proofs lean --run proofs/ExtractKotlin.lean` and confirm `0 sorryAx` before tagging release.

@@ -2,8 +2,8 @@
     @android.webkit.JavascriptInterface <methods>;
 }
 
--keep class com.example.engine.ClingoWebViewAspSolver$JsBridge { *; }
--keepclassmembers class com.example.engine.ClingoWebViewAspSolver$JsBridge { *; }
+-keep class org.designreasoning.proofdoku.engine.ClingoWebViewAspSolver$JsBridge { *; }
+-keepclassmembers class org.designreasoning.proofdoku.engine.ClingoWebViewAspSolver$JsBridge { *; }
 
--keep class com.example.data.** { *; }
+-keep class org.designreasoning.proofdoku.data.** { *; }
 -dontwarn androidx.room.**

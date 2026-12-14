@@ -41,4 +41,6 @@
     <string name="engine_monograph_title">Engine Monograph</string>
     <string name="engine_monograph_subtitle">On-Device AI · ASP, Pattern Engine &amp; Lean 4</string>
     <string name="action_open_engine_monograph">Read Engine Monograph</string>
+    <string name="action_remix">Remix</string>
+    <string name="cd_remix_puzzle">Launch symmetry-remixed isomorphic variant</string>
 </resources>

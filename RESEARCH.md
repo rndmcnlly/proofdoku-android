@@ -368,7 +368,23 @@ We authored 7 pure, total domain functions in Lean 4.16.0 (`ProofdokuKernel` nam
 Using Lean 4's core `Lean` / `Lean.Meta` compiler API:
 1. Loads `proofs/ProofdokuKernel.olean` via `Lean.importModules`.
 2. Runs `Lean.CollectAxioms.collect` over all 15 theorems and **aborts extraction** if any forbidden axiom (`sorryAx`, `Lean.ofReduceBool`, etc.) is detected.
-3. Unpacks each exported `ConstantInfo.defnInfo` lambda via `Meta.lambdaTelescope`, walks the kernel-typechecked `Lean.Expr` AST (`HAdd`, `HMul`, `HDiv`, `HMod`, `BEq`, `Bool.and`/`or`/`not`, `decide`/`LE`/`LT`, `ite`/`dite`, sibling calls), and writes `app/src/main/java/com/example/engine/VerifiedLeanKernel.kt`.
+3. Unpacks each exported `ConstantInfo.defnInfo` lambda via `Meta.lambdaTelescope`, walks the kernel-typechecked `Lean.Expr` AST (`HAdd`, `HMul`, `HDiv`, `HMod`, `BEq`, `Bool.and`/`or`/`not`, `decide`/`LE`/`LT`, `ite`/`dite`, sibling calls), and writes `app/src/main/java/org/designreasoning/proofdoku/engine/VerifiedLeanKernel.kt`.
 
 ### 6.4 Architectural Boundary: Trusted Kernel vs. Untrusted Solver (and Zero Permissions)
 We intentionally stop extraction at the pure domain/classification/ranking boundary and keep **Potassco Clingo 6 (WASM)** as our high-speed NP / $\Sigma_2^P$ witness finder. We also cut the earlier camera OCR scanner in favor of a tactile **9×9 Grid Composer** (`PuzzleComposerScreen.kt`) gated by `VerifiedLeanKernel.isPeer` and Clingo 6's `SESSION_VALIDATE --models=2`, eliminating the `CAMERA` permission so Proofdoku declares **zero Android permissions**. On-device AI in Proofdoku therefore unifies four cleanly separated layers — Tactile Grid Composer & Local Room Persistence, Basic/Brave/Disjunctive/Incremental ASP (`ClingoProofService`), `< 0.1 ms` piggybacked pattern geometry (`ProofTaxonomyClassifier`), and the Lean-extracted Kotlin kernel (`VerifiedLeanKernel`) — documented interactively in the 7-chapter **Engine Monograph** (`EngineMonographScreen.kt`) and teased for prospective users in `/PLAY_STORE_LISTING.md`.
+
+---
+
+## Entry 7 — Offline Clingo-6-Certified Graded Puzzle Corpus & $1.218 \times 10^{12}$ Symmetry Remix (2026-12-13)
+
+### 7.1 Design Rationale: Offline Exact Grading + On-Device Isomorphic Infinite Replay
+Because computing exact $\Sigma_2^P$ Peak Par and verifying non-direct bottlenecks (`Ghost Lock`, `Subset Lock`, `Micro-Domino`, `Domino Cascade`, `Master Par 9+`) across an entire 9×9 trajectory takes ~0.5–2 seconds per board in Clingo 6 WASM, generating and grading fresh high-Par puzzles live on a mobile CPU would create sluggish wait times. Instead, we combine:
+1. **Offline Clingo-6-Certified Corpus (`tools/clingo_grader.mjs`, `tools/generate_corpus.mjs`)**: Generates unique Sudoku boards, audits **100% of puzzles against the Golden Rule** (`Clingo 6 --models=2` $\implies$ strictly `1` unique solution), classifies Opening Par, Peak Par, and Featured `ProofPatternClass` using our proved Par 4–5 direct-only theorems plus bounded iterative-deepening Clingo 6 $\Sigma_2^P$ probing (`exact_par(6..8)`), and compresses the catalog into **`app/src/main/assets/puzzles/graded_corpus.lzma`** via 7-Zip LZMA1 (`FORMAT_ALONE`), decoded at startup by the existing pure-Kotlin `LzmaDecoder`.
+2. **On-Device Symmetry Remix (`SudokuAutomorphism.kt`)**: Applies uniformly random elements of the full $2 \times (3!)^8 \times 9! = 1{,}218{,}998{,}108{,}160$ Sudoku automorphism group (transpose, band/stack permutations, intra-chute row/col permutations, digit relabeling) in `< 1 ms`. By group invariance, every remixed board strictly preserves unique solvability, `VerifiedLeanKernel.isPeer`, the 5-orbit `WitnessLocus` counts (`4+4+12+24+36`), Par, and `ProofPatternClass` at every move.
+
+### 7.2 Bundled Corpus Composition & Footprint
+- **Total Clingo-6-Certified Unique Puzzles**: **`36`** (8 classic Proofdoku/Norvig boards + 28 freshly mined graded boards)
+- **Raw UTF-8 TSV**: `6,605` bytes $\to$ **LZMA1 Asset (`graded_corpus.lzma`)**: **`2,631` bytes** (`39.8%`, `~2.6 KB` total APK overhead)
+- **Tier Breakdown**: `Tutorial (2)` · `Easy (10, Par 4–5)` · `Medium (7, Par 6+)` · `Hard (9, Par 7–8)` · `Master (8, Par 11–23 & 17-clue Norvig)`
+- **Featured Pattern Coverage (8 / 8 `ProofPatternClass` categories)**: `Four-Beam Cross-Hatch (3)`, `Cage Squeeze (9)`, `Line Squeeze (5)`, `Peer Sweep (3)`, `Ghost Lock (3)`, `Subset Lock (3)`, `Micro-Domino (2)`, `Domino Cascade (8)`.
+

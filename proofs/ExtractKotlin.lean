@@ -5,7 +5,7 @@
   audits every theorem with `Lean.CollectAxioms.collect` (failing hard if any
   `sorryAx` or `Lean.ofReduceBool` is present), walks the kernel-typechecked
   `Lean.Expr` ASTs of exported pure definitions, and emits production Kotlin:
-    app/src/main/java/com/example/engine/VerifiedLeanKernel.kt
+    app/src/main/java/org/designreasoning/proofdoku/engine/VerifiedLeanKernel.kt
 
   Run from repository root:
     LEAN_PATH=proofs lean --run proofs/ExtractKotlin.lean
@@ -247,7 +247,7 @@ private def generateKotlinFile : MetaM String := do
     "// AST extractor: proofs/ExtractKotlin.lean (walks Lean.Environment / Lean.Expr)\n" ++
     "// Regenerate:    LEAN_PATH=proofs lean --run proofs/ExtractKotlin.lean\n" ++
     "// ============================================================================\n" ++
-    "package com.example.engine\n\n" ++
+    "package org.designreasoning.proofdoku.engine\n\n" ++
     "/**\n" ++
     " * Machine-verified pure domain kernel extracted directly from Lean 4.16.0.\n" ++
     " *\n" ++
@@ -274,7 +274,7 @@ def main : IO Unit := do
   let coreCtx : Core.Context := { fileName := "ExtractKotlin.lean", fileMap := default }
   let coreState : Core.State := { env := env }
   let (kotlinCode, _) ← (ProofdokuExtractor.generateKotlinFile.run' {} {}).toIO coreCtx coreState
-  let outPath : System.FilePath := "app/src/main/java/com/example/engine/VerifiedLeanKernel.kt"
+  let outPath : System.FilePath := "app/src/main/java/org/designreasoning/proofdoku/engine/VerifiedLeanKernel.kt"
   IO.FS.writeFile outPath kotlinCode
   IO.println s!"[Lean {Lean.versionString}] Audited {ProofdokuExtractor.auditedTheorems.length} theorems (0 sorryAx)."
   IO.println s!"[Lean {Lean.versionString}] Extracted {ProofdokuExtractor.exportedDefs.length} verified functions -> {outPath}"
